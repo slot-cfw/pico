@@ -4,7 +4,7 @@
 #include "carousel.h"
 #include "face.h"
 
-#define BACKGROUND COLOR(0x1a, 0x1a, 0x1d)
+#define BACKDROP COLOR(0x1a, 0x1a, 0x1d)
 
 typedef struct
 {

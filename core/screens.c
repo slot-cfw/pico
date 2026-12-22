@@ -35,7 +35,7 @@ static void draw_battery(canvas_t *canvas, int x, int y, const status_t *status)
     int bars = status->battery >= 11 ? 3 : status->battery >= 6 ? 2 : 1;
     uint16_t color = status->charging ? CHARGED : bars == 1 ? LOW : TEXT;
     canvas_rect(canvas, x, y, 17, 9, FAINT);
-    canvas_rect(canvas, x + 1, y + 1, 15, 7, BACKGROUND);
+    canvas_rect(canvas, x + 1, y + 1, 15, 7, BACKDROP);
     canvas_rect(canvas, x + 17, y + 3, 2, 3, FAINT);
     for (int i = 0; i < bars; i++)
         canvas_rect(canvas, x + 2 + i * 4 + i / 2, y + 2, 4, 5, color);
@@ -59,7 +59,7 @@ static void draw_cart(canvas_t *canvas, const theme_t *theme, const game_t *game
 
 void draw_carousel_top(canvas_t *canvas, const theme_t *theme, const carousel_t *carousel, const status_t *status)
 {
-    canvas_clear(canvas, BACKGROUND);
+    canvas_clear(canvas, BACKDROP);
     draw_status(canvas, theme, status);
     const game_t *game = carousel_game(carousel, 0);
     if (!game)
@@ -79,7 +79,7 @@ void draw_carousel_bottom(canvas_t *canvas, const theme_t *theme, const carousel
         draw_message(canvas, theme, "No games yet", "Put games in Games/NDS, Games/GBA, Games/GBC or Games/GB on the card.", "Settings", NULL);
         return;
     }
-    canvas_clear(canvas, BACKGROUND);
+    canvas_clear(canvas, BACKDROP);
     draw_footer(canvas, theme, "Settings", "A Play");
     for (int offset = -2; offset <= 2; offset++)
     {
@@ -102,7 +102,7 @@ static void draw_row(canvas_t *canvas, const theme_t *theme, int row, bool chose
 
 void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *settings, int row)
 {
-    canvas_clear(canvas, BACKGROUND);
+    canvas_clear(canvas, BACKDROP);
     canvas_text(canvas, theme->large, EDGE * 2, EDGE, "Settings", TEXT);
     draw_row(canvas, theme, ROW_VOLUME, row == ROW_VOLUME, "Sound volume");
     draw_row(canvas, theme, ROW_PICO_LAUNCHER, row == ROW_PICO_LAUNCHER, "Open Pico Launcher");
@@ -118,7 +118,7 @@ void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *set
 
 void draw_message(canvas_t *canvas, const theme_t *theme, const char *title, const char *body, const char *left, const char *right)
 {
-    canvas_clear(canvas, BACKGROUND);
+    canvas_clear(canvas, BACKDROP);
     int y = 40;
     y += canvas_text_box(canvas, theme->large, EDGE * 2, y, SCREEN_W - EDGE * 4, 2, title, TEXT) * font_height(theme->large) + 8;
     canvas_text_box(canvas, theme->small, EDGE * 2, y, SCREEN_W - EDGE * 4, 5, body, FAINT);

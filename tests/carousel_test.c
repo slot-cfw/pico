@@ -180,7 +180,7 @@ static void motion_ends(void)
 static bool has_cart(const canvas_t *canvas, int y0, int y1)
 {
     for (int y = y0; y < y1; y++)
-        if (canvas->pixels[y * SCREEN_W + MIDDLE_X] != BACKGROUND)
+        if (canvas->pixels[y * SCREEN_W + MIDDLE_X] != BACKDROP)
             return true;
     return false;
 }
