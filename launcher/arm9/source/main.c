@@ -308,7 +308,7 @@ static void open_library(void)
     }
     run_motion(MOTION_EJECT, game->system);
     if (request == REQUEST_STATE_FAILED)
-        ask("STATE NOT SAVED", "The state could not be saved. Your game's own save is safe.", NULL);
+        ask("CAN'T WRITE TO SD CARD", "The state could not be saved. Your game's own save is safe.", NULL);
 }
 
 int main(void)

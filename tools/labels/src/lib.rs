@@ -156,8 +156,8 @@ pub fn write_assets(dir: &Path) -> Result<(), Error> {
 }
 
 pub fn write_menu(dir: &Path) -> Result<(), Error> {
-    const CAPITALS: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    const SMALL_LETTERS: &str = "abcdefghijklmnopqrstuvwxyz.:'";
+    const CAPITALS: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'";
+    const SMALL_LETTERS: &str = "abcdefghijklmnopqrstuvwxyz.:";
     fs::create_dir_all(dir)?;
     let tiny = format!("{CAPITALS}{SMALL_LETTERS}");
     fs::write(dir.join("menu_tiny.bin"), font::font_with(9.0, &tiny))?;

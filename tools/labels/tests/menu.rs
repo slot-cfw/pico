@@ -20,7 +20,7 @@ fn menu_files_hold_only_what_the_menu_needs() {
         read("menu_wood.bin"),
     );
     fs::remove_dir_all(&dir).unwrap();
-    for letter in "CONFIRM TO OVERWRITE STATE QUIT TO LAUNCHER 1234".chars() {
+    for letter in "CONFIRM TO OVERWRITE STATE EXIT GAME CAN'T 1234".chars() {
         assert!(letters(&small).contains(&letter), "{letter}");
     }
     for letter in "JAN FEB SEP 0123456789: Do not turn the console off.".chars() {

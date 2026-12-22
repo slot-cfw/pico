@@ -15,10 +15,10 @@ static const char *const screens[][2] = {
     { "STATE SAVED", "Without its sound." },
     { "STATE LOADED", "" },
     { "STATE LOADED", "Without its sound." },
-    { "NOT SAVED", "The game was busy. Try again." },
-    { "COULD NOT SAVE", "The card could not be written." },
-    { "COULD NOT LOAD", "This state cannot be used." },
-    { "COULD NOT LOAD", "Turn the console off." },
+    { "STATE NOT SAVED", "The game was busy. Try again." },
+    { "CAN'T WRITE TO SD CARD", "The state was not saved." },
+    { "CAN'T LOAD STATE", "This state cannot be used." },
+    { "CAN'T LOAD STATE", "Turn the console off." },
 };
 #define COUNT (sizeof(screens) / sizeof(screens[0]))
 

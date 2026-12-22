@@ -29,14 +29,14 @@ static const char row_names[][18] = {
     [MENU_RESUME] = "RESUME",
     [MENU_SAVE] = "SAVE STATE",
     [MENU_LOAD] = "LOAD STATE",
-    [MENU_RESET] = "RESET",
-    [MENU_QUIT] = "QUIT TO LAUNCHER",
+    [MENU_RESET] = "RESET GAME",
+    [MENU_QUIT] = "EXIT GAME",
 };
 
 static const char questions[][28] = {
     [MENU_SAVE] = "CONFIRM TO OVERWRITE STATE",
     [MENU_LOAD] = "CONFIRM TO LOAD STATE",
-    [MENU_RESET] = "CONFIRM TO RESET",
+    [MENU_RESET] = "CONFIRM TO RESET GAME",
 };
 
 static const char months[12][4] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
@@ -220,11 +220,13 @@ static void draw_info(canvas_t *canvas, const menu_skin_t *skin, const menu_slot
     }
     if (!slot->dated || slot->month < 1 || slot->month > 12)
         return;
-    char *at = slot->day < 10 ? text : put_two(text, slot->day);
-    if (slot->day < 10)
-        *at++ = '0' + slot->day;
-    *at++ = ' ';
-    memcpy(at, months[slot->month - 1], 4);
+    memcpy(text, months[slot->month - 1], 3);
+    text[3] = ' ';
+    char *at = text + 4;
+    if (slot->day >= 10)
+        *at++ = '0' + slot->day / 10 % 10;
+    *at++ = '0' + slot->day % 10;
+    *at = 0;
     canvas_text(canvas, skin->tiny, x, y, text, color);
     at = put_two(text, slot->hour);
     *at++ = ':';
@@ -254,11 +256,11 @@ static void draw_cell(canvas_t *canvas, const menu_skin_t *skin, const menu_t *m
 
 static void draw_question(canvas_t *canvas, const menu_skin_t *skin, menu_action_t asking)
 {
-    static const char back[] = "B BACK";
-    static const char confirm[] = "A CONFIRM";
+    static const char cancel[] = "B CANCEL";
+    const char *go = asking == MENU_SAVE ? "A SAVE" : asking == MENU_LOAD ? "A LOAD" : "A RESET";
     draw_centered(canvas, skin->small, QUESTION_Y, questions[asking], WHITE, SPACE);
-    int width = chip_width(skin->tiny, back) + CHIP_GAP + chip_width(skin->tiny, confirm);
-    draw_chips(canvas, skin, (SCREEN_W - width) / 2, back, confirm);
+    int width = chip_width(skin->tiny, cancel) + CHIP_GAP + chip_width(skin->tiny, go);
+    draw_chips(canvas, skin, (SCREEN_W - width) / 2, cancel, go);
 }
 
 void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, const menu_t *before)
