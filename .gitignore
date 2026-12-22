@@ -10,3 +10,5 @@ spike/launch-test/card-backup/
 .superpowers/
 .DS_Store
 ._*
+site/public/
+site/.cache/

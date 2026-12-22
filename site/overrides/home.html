@@ -1,0 +1,26 @@
+{% extends "main.html" %}
+{% block htmltitle %}<title>{{ config.site_name }}</title>{% endblock %}
+{% block footer %}
+<footer class="md-footer foot-min">
+  <button type="button" class="doc-cart" aria-label="Eject the docs">
+    <img src="{{ 'assets/doc-cart.png' | url }}" alt="" width="240" height="141">
+  </button>
+  {% include "partials/foot-base.html" %}
+</footer>
+{% endblock %}
+{% block content %}
+<section class="hero" aria-label="slot pico">
+  <div class="hero-copy">
+    <h1 class="wordmark">slot. <span class="edition">pico</span></h1>
+    <p class="tagline">{{ config.site_description }}</p>
+    <div class="actions">
+      <a class="btn" href="{{ 'installing/' | url }}">Install</a>
+      <a class="btn ghost" href="{{ 'tour/' | url }}">Take the Tour</a>
+    </div>
+  </div>
+  <div class="hero-device">
+    {% set pose = "pose-hero" %}
+    {% include "partials/device.html" %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,83 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'builder/**'
+      - 'spike/launch-test/patches/gbarunner3-exit.edits'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  tools:
+    name: builder tools
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: tools
+        uses: actions/cache@v6
+        with:
+          path: build/gba-tools/out
+          key: gba-tools-${{ hashFiles('builder/tools/**') }}
+
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: bash builder/tools/build.sh build/gba-tools
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gba-tools
+          path: build/gba-tools/out
+
+  deploy:
+    name: site
+    needs: tools
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: gba-tools
+          path: build/gba-tools/out
+
+      - run: node --test builder/tests/engine.test.mjs
+
+      - run: node builder/bundle.mjs build/gba-tools/out site/docs
+
+      - run: pip install zensical==0.0.71
+
+      - run: zensical build --clean --strict -f site/zensical.toml
+
+      - run: node builder/tests/try.mjs site/public none 300 google-chrome --headless=new --no-first-run URL
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/public
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

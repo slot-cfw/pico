@@ -1,0 +1,20 @@
+{% extends "main.html" %}
+{% block content %}
+<div class="guide">
+  <h1 class="sr-only">Tour</h1>
+  <div class="guide-stage">
+    {% set pose = "pose-flat" %}
+    {% include "partials/device.html" %}
+  </div>
+  <div class="guide-body">
+  <div class="guide-steps">
+  {{ page.content }}
+  </div>
+  <div class="stepper">
+    <button class="step-nav" type="button" id="step-prev" aria-label="Previous step">&#8592;</button>
+    <p class="step-count" aria-live="polite"><span id="step-at">1</span> of <span id="step-of">6</span></p>
+    <button class="step-nav" type="button" id="step-next" aria-label="Next step">&#8594;</button>
+  </div>
+  </div>
+</div>
+{% endblock %}

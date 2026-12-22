@@ -1,0 +1,24 @@
+# Settings
+
+Press <kbd>START</kbd> on the shelf. <kbd>Up</kbd> and <kbd>Down</kbd> choose a row, <kbd>A</kbd> changes it and <kbd>B</kbd> goes back.
+
+| Row | Does | Starts as |
+| --- | --- | --- |
+| Save on Eject GBC | Makes a save state when you eject a GBC game | On |
+| Save on Eject GB | Makes a save state when you eject a GB game | On |
+| GB/GBC Screen | Sets how big GB and GBC games are on screen | Large |
+| Open Pico Launcher | Opens the original Pico Launcher | |
+
+## GB/GBC Screen
+
+| Size | Looks like |
+| --- | --- |
+| Original | The game's own size, with a black border |
+| Large | As tall as the screen, in the right shape |
+| Stretched | Fills the whole screen, so everything looks wider |
+
+<kbd>Left</kbd> and <kbd>Right</kbd> change it too. The new size applies the next time you start a game.
+
+## Pico Launcher
+
+To come back from Pico Launcher, turn the console off and on.
