@@ -3,12 +3,13 @@
 A page that builds the patched GBARunner3 in the visitor's browser. It downloads the source from its official GitHub repository, applies `spike/launch-test/patches/gbarunner3-exit.edits`, and runs GCC and the other tools as WebAssembly. No GBARunner3 code or binary is served by the site.
 
 ```
-bash builder/tools/fetch.sh WORK
-bash builder/tools/run.sh WORK
-node builder/bundle.mjs WORK site/docs
+bash builder/tools/build.sh build/gba-tools
+node builder/bundle.mjs build/gba-tools/out site/docs
 ```
 
-`WORK` must also hold `sysroot/`, the headers and libraries the build reads. `source.json` lists the source files with their checksums and the checksum the finished file must have. `plan.json` is the recorded list of tool runs. Both must be made again when the patch adds or removes files or changes includes, or when the GBARunner3 version changes.
+`build.sh` needs Docker. The pages workflow runs both commands, keeps the tools in the Actions cache, and stops if the page does not make the expected file. Edit the page in `builder/page`; `bundle.mjs` overwrites the copies in `site/docs`.
+
+`source.json` lists the source files with their checksums and the checksum the finished file must have. `plan.json` is the recorded list of tool runs. Both must be made again when the patch adds or removes files or changes includes, or when the GBARunner3 version changes.
 
 ```
 node --test builder/tests/engine.test.mjs

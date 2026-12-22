@@ -5,7 +5,7 @@ mkdir -p /b/src /b/host
 cd /b/src
 for p in gmp:gmp-6.3.0 mpfr:mpfr-4.2.1 mpc:mpc-1.3.1; do n=${p%%:*}; [ -d $n ] || cp -a /d/dl/$n/x/${p##*:} $n; done
 if [ ! -d gcc ]; then cp -a /d/dl/gcc/x/gcc-14.2.0 gcc.tmp; (cd gcc.tmp && patch -p1 < /d/dl/buildscripts/x/buildscripts-devkitARM_r65/dkarm-eabi/patches/gcc-14.2.0.patch); mv gcc.tmp gcc; fi
-H="--host=wasm32-unknown-emscripten --build=aarch64-unknown-linux-gnu"
+H="--host=wasm32-unknown-emscripten --build=$(uname -m)-unknown-linux-gnu"
 for n in gmp mpfr mpc; do
 [ -f /b/host/$n.ok ] && continue
 mkdir -p /b/$n; cd /b/$n

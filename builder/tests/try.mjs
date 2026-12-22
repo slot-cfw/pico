@@ -48,7 +48,11 @@ const server = http.createServer((q, s) => {
       s.end();
       const body = Buffer.concat(parts);
       if (q.url === "/file") file = `${body.length} bytes ${createHash("sha256").update(body).digest("hex").slice(0, 16)}`;
-      else finish(0, JSON.stringify({ ...JSON.parse(body), file }, null, 1));
+      else {
+        const report = JSON.parse(body);
+        const wanted = ["none", "once"].includes(fault) ? "done" : "failed";
+        finish(report.state === wanted ? 0 : 1, JSON.stringify({ ...report, file }, null, 1));
+      }
     });
     return;
   }

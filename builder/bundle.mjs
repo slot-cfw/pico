@@ -46,16 +46,7 @@ fs.mkdirSync(path.join(assets, version), { recursive: true });
 for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(assets, version, name), bytes);
 const sizes = Object.fromEntries(Object.entries(files).filter(([n]) => n.endsWith(".bin")).map(([n, b]) => [n, b.length]));
 fs.writeFileSync(path.join(assets, "manifest.json"), JSON.stringify({ version, files: sizes }));
-const licenses = {
-  "gpl-3.txt": "gcc/x/gcc-14.2.0/COPYING3",
-  "gcc-runtime-exception.txt": "gcc/x/gcc-14.2.0/COPYING.RUNTIME",
-  "lgpl-3.txt": "gmp/x/gmp-6.3.0/COPYING.LESSERv3",
-  "grit-gpl-2.txt": "grit/x/grit-0.9.2/license-gpl.txt",
-  "grit-mit.txt": "grit/x/grit-0.9.2/licence-mit.txt",
-};
-fs.mkdirSync(path.join(assets, "licenses"));
-for (const [name, from] of Object.entries(licenses)) fs.copyFileSync(path.join(toolsDir, "dl", from), path.join(assets, "licenses", name));
-fs.copyFileSync(path.join(toolsDir, "devkit/libnds/libnds_license.txt"), path.join(assets, "licenses/libnds.txt"));
+fs.cpSync(path.join(toolsDir, "licenses"), path.join(assets, "licenses"), { recursive: true });
 for (const name of ["main.mjs", "builder.css"]) fs.copyFileSync(path.join(here, "page", name), path.join(assets, name));
 for (const name of ["builder.md", "builder-tools.md"]) fs.copyFileSync(path.join(here, "page", name), path.join(out, name));
 const total = Object.values(files).reduce((a, b) => a + b.length, 0);

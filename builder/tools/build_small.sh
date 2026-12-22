@@ -10,7 +10,7 @@ emcc $L -c -x c $N/default_icon.c -o di.o
 emcc $L -c -x c $N/loadme.c -o lm.o
 em++ $L -DPACKAGE_VERSION='"2.3.1"' $N/*.cpp cd.o di.o lm.o -o ndstool.js
 G=/d/dl/grit/x/grit-0.9.2
-S=/d/scripts/fishim
+S=/s/fishim
 SRC=$(ls $G/cldib/*.cpp | grep -vE 'test|pcx|tga|png|bmp|img|_pal')
 LG=$(ls $G/libgrit/*.cpp | grep -vE 'grit_(huff|lz|rle)')
 em++ $L -sUSE_LIBPNG -DPACKAGE_VERSION='"0.9.2"' -I$S -I$G/cldib -I$G/libgrit -I$G/extlib -I$G $SRC $LG $G/srcgrit/*.cpp $G/extlib/fi.cpp $S/fishim.cpp -o grit.js
