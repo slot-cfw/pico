@@ -1,0 +1,51 @@
+# DS Pico launcher
+
+A cart carousel for the DS Pico flashcart. It starts DS, GBA, GBC and GB games on a real Nintendo DS, with the carts, labels and sounds of [slot](https://github.com/slot-cfw/slot).
+
+## Controls
+
+| Button | Action |
+|---|---|
+| Left, Right | Choose a cart |
+| L, R | Change system |
+| A | Play |
+| Start | Settings |
+| L+R+Select, in a game | Eject |
+| L+R+Start, in a DS, GB or GBC game | Menu |
+
+## Building
+
+The slot repository must sit beside this one.
+
+```
+docker run --rm -v "$PWD":/w -w /w/launcher skylyrac/blocksds:slim-latest make
+tests/run.sh
+tests/install_test.sh
+cargo test --manifest-path tools/labels/Cargo.toml
+```
+
+`labels assets launcher/arm9/data` regenerates the fonts and plain carts.
+
+## Installing
+
+The card needs Pico Launcher and Pico Loader Enhanced v1.1.0 in `_pico/`, and a GBA BIOS at `_gba/bios.bin`. The patched emulators and DS menu are described in `spike/launch-test/README.md` and are not in this repository.
+
+```
+tools/install.sh /Volumes/CARD
+cargo run --release --manifest-path tools/labels/Cargo.toml -- card /Volumes/CARD
+```
+
+Run the second command again after adding games or labels. Labels are read from `Labels/` on the card, laid out as slot does. Without it, games show a plain cart with their title.
+
+`tools/install.sh /Volumes/CARD --undo` makes Pico Launcher open at startup again.
+
+## On the card
+
+| Path | Contents |
+|---|---|
+| `_picoboot.nds` | This launcher |
+| `pico-launcher.nds` | The original Pico Launcher |
+| `Games/NDS`, `GBA`, `GBC`, `GB` | Games and their saves |
+| `_slot/labels/` | Converted carts |
+| `_slot/backups/` | The two latest versions of each save |
+| `_slot/*.txt` | Settings and the last game played |
