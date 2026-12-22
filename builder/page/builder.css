@@ -1,0 +1,19 @@
+#gba-builder{display:grid;justify-items:start;gap:14px;margin:28px 0;padding:24px;border:1px solid var(--rule);border-radius:12px;background:var(--housing)}
+#gba-builder > *{margin:0}
+#gba-builder .btn{font-family:inherit;line-height:1.5;cursor:pointer}
+#gba-builder button.btn{color:var(--opening)}
+#gba-builder .btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+#gba-builder p{color:var(--muted)}
+#gba-builder [data-builder="status"]{color:var(--ink);font-weight:600}
+#gba-builder [data-builder="problem"]{color:var(--warn)}
+#gba-builder progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height:10px;border:0;border-radius:5px;background:var(--opening);overflow:hidden}
+#gba-builder progress::-webkit-progress-bar{background:var(--opening)}
+#gba-builder progress::-webkit-progress-value{background:var(--ink)}
+#gba-builder progress::-moz-progress-bar{background:var(--ink)}
+#gba-builder [data-for]{display:none}
+#gba-builder[data-state="ready"] [data-for~="ready"],
+#gba-builder[data-state="working"] [data-for~="working"],
+#gba-builder[data-state="failed"] [data-for~="failed"],
+#gba-builder[data-state="done"] [data-for~="done"]{display:block}
+#gba-builder .btn[hidden]{display:none!important}
+@media (max-width:480px){#gba-builder[data-state] .btn[data-for]{justify-self:stretch;text-align:center}}
