@@ -19,7 +19,7 @@ pub use std::io::Error;
 const LABELS_DIR: &str = "_slot/labels";
 const ART_DIR: &str = "_slot/art";
 const INDEX_FILE: &str = "index.txt";
-const FACE_VERSION: u32 = 2;
+const FACE_VERSION: u32 = 3;
 const ART_VERSION: u32 = 1;
 
 #[derive(Default)]
