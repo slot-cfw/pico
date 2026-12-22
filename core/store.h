@@ -17,6 +17,7 @@ typedef struct
 {
     bool save_on_eject[SYSTEM_COUNT];
     screen_size_t screen_size;
+    bool nds_states;
 } settings_t;
 
 typedef struct

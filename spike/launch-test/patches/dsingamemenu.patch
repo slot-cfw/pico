@@ -50,7 +50,7 @@ index 3ec2e16..9deeffa 100644
  
  
 diff --git a/source/arm7/source/main.cpp b/source/arm7/source/main.cpp
-index cfd18f4..84b417a 100644
+index cfd18f4..94e4e51 100644
 --- a/source/arm7/source/main.cpp
 +++ b/source/arm7/source/main.cpp
 @@ -2,7 +2,7 @@
@@ -71,6 +71,15 @@ index cfd18f4..84b417a 100644
      // DSInGameMenu: the arm7 part of the save states follows the DLDI driver.
      u32 arm7Offset = dldiOffset + align32(driverSize);
      u32 residentSize = arm7Offset + (saveStates ? saveStates_getArm7PartSize() : 0);
+@@ -493,7 +493,7 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
+     if (!writeMenuFile(image, imageSize, resident))
+         return PARASITE_ERROR_MENU_FILE;
+     // DSInGameMenu
+-    if (saveStates_isSupported(box))
++    if (saveStates_isSupported(box) && saveStates_isTurnedOn())
+         saveStates_prepareFile(resident, gLoaderHeader.loadParams.romPath, sizeof(gLoaderHeader.loadParams.romPath));
+     saveStates_prepareMenuFiles(resident);
+     box->cheatList = list;
 diff --git a/source/arm9/source/loadingBar.cpp b/source/arm9/source/loadingBar.cpp
 new file mode 100644
 index 0000000..68f6552
@@ -2684,7 +2693,7 @@ index de92636..701559a 100644
 +    sPreviousCombo = false;
  }
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
-index 39acd8d..47df2b4 100644
+index 39acd8d..7ccb640 100644
 --- a/source/savestates/common/SaveStates.h
 +++ b/source/savestates/common/SaveStates.h
 @@ -18,8 +18,8 @@
@@ -2773,7 +2782,7 @@ index 39acd8d..47df2b4 100644
  ///        256x192 pixels of 15-bit color with bit 15 set, row by row, of RTS_SCREEN_SECTORS sectors each.
  #define RTS_MENU_SCREENS_PATH           RTS_MENU_DIRECTORY "/screens.bin"
  #define RTS_SCREEN_SAVING               0
-@@ -220,10 +230,16 @@ typedef struct
+@@ -220,10 +230,18 @@ typedef struct
  #define RTS_SCREEN_LOAD_BROKEN          9 // reading failed after the memory of the game was overwritten
  #define RTS_SCREEN_COUNT                10
  #define RTS_SCREEN_SECTORS              (256 * 192 * 2 / 512)
@@ -2786,6 +2795,8 @@ index 39acd8d..47df2b4 100644
 -#define RTS_MENU_MAX_FILE_RUNS          4
 +#define RTS_SCREENS_VERSION             3
 +#define RTS_MENU_MAX_FILE_RUNS          8
++#define RTS_SETTINGS_PATH               "/_slot/settings.txt"
++#define RTS_SETTINGS_STATES_ON          "nds_states=on"
 +#define RTS_REQUEST_PATH                "/_slot/request.bin"
 +#define RTS_REQUEST_RESTART0            0x74736572
 +#define RTS_REQUEST_RESTART1            0x00747261
@@ -2793,7 +2804,7 @@ index 39acd8d..47df2b4 100644
  
  /// @brief Colors of the menu (rts_resident_t::menuColors), from the theme of Pico Launcher: 15-bit, with bit 15 set
  ///        when the parasite could compute them.
-@@ -274,7 +290,11 @@ typedef struct __attribute__((aligned(32)))
+@@ -274,7 +292,11 @@ typedef struct __attribute__((aligned(32)))
      ///        read the clock (written by the arm7).
      volatile u32 date;
      volatile u32 time;
@@ -2806,7 +2817,7 @@ index 39acd8d..47df2b4 100644
      /// @brief Messages to the arm9 that the arm7 part sends when it continues (written by the arm9).
      volatile u32 arm9FifoCount;
      volatile u32 arm9Fifo[RTS_FIFO_WORDS];
-@@ -285,19 +305,18 @@ typedef struct __attribute__((aligned(32)))
+@@ -285,19 +307,18 @@ typedef struct __attribute__((aligned(32)))
      u32 slot;
      /// @brief RTS_MENU_REQUEST_*, set by the menu when it closes.
      u32 menuRequest;
@@ -2977,7 +2988,7 @@ index 0000000..331c7db
 +        OAM_SUB[i * 4] = OBJ_DISABLED;
 +}
 diff --git a/source/savestates/parasite/saveStatesParasite.h b/source/savestates/parasite/saveStatesParasite.h
-index 01ac012..8ad7117 100644
+index 01ac012..e010491 100644
 --- a/source/savestates/parasite/saveStatesParasite.h
 +++ b/source/savestates/parasite/saveStatesParasite.h
 @@ -12,7 +12,6 @@
@@ -3102,7 +3113,7 @@ index 01ac012..8ad7117 100644
          }
      }
  }
-@@ -180,6 +248,27 @@ static inline bool saveStates_getFilePath(const char* romPath, u32 romPathSize,
+@@ -180,6 +248,53 @@ static inline bool saveStates_getFilePath(const char* romPath, u32 romPathSize,
      return true;
  }
  
@@ -3127,10 +3138,36 @@ index 01ac012..8ad7117 100644
 +    return f_close(&file) == FR_OK && ok;
 +}
 +
++static inline bool saveStates_isTurnedOn()
++{
++    alignas(4) static char text[2048 + 1];
++    FIL file;
++    if (f_open(&file, RTS_SETTINGS_PATH, FA_READ) != FR_OK)
++        return false;
++    UINT read = 0;
++    bool ok = f_read(&file, text, sizeof(text) - 1, &read) == FR_OK;
++    f_close(&file);
++    text[ok ? read : 0] = 0;
++    const u32 length = sizeof(RTS_SETTINGS_STATES_ON) - 1;
++    for (const char* line = text; *line; )
++    {
++        if (strncmp(line, RTS_SETTINGS_STATES_ON, length) == 0 &&
++            (line[length] == 0 || line[length] == '\r' || line[length] == '\n'))
++        {
++            return true;
++        }
++        const char* end = strchr(line, '\n');
++        if (!end)
++            break;
++        line = end + 1;
++    }
++    return false;
++}
++
  /// @brief Creates the state file of the game, or extends it to its size, and stores its sector runs in the resident
  ///        part, which saves and loads the states while the game runs. If the file cannot be prepared, the save states
  ///        are off (no runs) and the cheat menu works as usual.
-@@ -192,6 +281,8 @@ static inline void saveStates_prepareFile(cheat_menu_resident_t* resident, const
+@@ -192,6 +307,8 @@ static inline void saveStates_prepareFile(cheat_menu_resident_t* resident, const
      FRESULT made = f_mkdir(RTS_STATE_DIRECTORY);
      if (made != FR_OK && made != FR_EXIST)
          return;
@@ -3140,7 +3177,7 @@ index 01ac012..8ad7117 100644
          resident->saveStates.stateRuns, RTS_STATE_MAX_FILE_RUNS, &resident->saveStates.stateRunCount);
  }
 diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
-index 13ed57e..722c55d 100644
+index 13ed57e..4f49cf0 100644
 --- a/source/savestates/resident/saveState.c
 +++ b/source/savestates/resident/saveState.c
 @@ -11,8 +11,7 @@
@@ -3177,11 +3214,12 @@ index 13ed57e..722c55d 100644
  #define REG_POWCNT1             (*(vu16*)0x04000304)
  #define REG_GXSTAT              (*(vu32*)0x04000600)
  #define REG_DISPCAPCNT          (*(vu32*)0x04000064)
-@@ -65,6 +72,11 @@
+@@ -65,6 +72,12 @@
  #define GXSTAT_FIFO_CLEAR       (1 << 29) // not in GBATEK; libnds (glInit) writes it to clear the command FIFO
  #define GXSTAT_FIFO_IRQ_MASK    (3u << 30)
  #define DMA_ENABLE              (1u << 31)
 +#define DMA_IRQ                 (1u << 30)
++#define HOOK_LR_OFFSET          (13 * 4)
 +#define DMA_32BIT               (1u << 26)
 +#define IRQ_DMA(n)              (1u << (8 + (n)))
 +#define REG_DMA_SOURCE(n)       (*(vu32*)(0x040000B0 + (n) * 12))
@@ -3189,7 +3227,7 @@ index 13ed57e..722c55d 100644
  #define DMA_TIMING(cnt)         (((cnt) >> 27) & 7)
  #define DMA_TIMING_GXFIFO       7
  
-@@ -184,9 +196,9 @@ static const io_reg_t kIoRegs[] =
+@@ -184,9 +197,9 @@ static const io_reg_t kIoRegs[] =
  
  _Static_assert(sizeof(kIoRegs) / sizeof(kIoRegs[0]) == RTS_IO_REG_COUNT, "RTS_IO_REG_COUNT must match kIoRegs");
  
@@ -3201,7 +3239,7 @@ index 13ed57e..722c55d 100644
  // The parts that the arm9 and the arm7 write are in cache lines of their own.
  _Static_assert(offsetof(rts_resident_t, arm7FifoCount) % 32 == 0 && offsetof(rts_resident_t, arm9FifoCount) % 32 == 0 &&
      offsetof(rts_resident_t, slotSector) % 32 == 0, "The blocks of rts_resident_t must be aligned to cache lines");
-@@ -207,6 +219,7 @@ void rts_flushData(const void* start, u32 size) __attribute__((visibility("hidde
+@@ -207,6 +220,7 @@ void rts_flushData(const void* start, u32 size) __attribute__((visibility("hidde
  
  static u32 sSaveFrames;
  static u32 sLoadFrames;
@@ -3209,7 +3247,7 @@ index 13ed57e..722c55d 100644
  /// @brief EXMEMCNT as the game had it, before the card lock was taken.
  static u16 sGameExmemcnt;
  /// @brief First sector of the slot of the current save or load.
-@@ -267,9 +280,8 @@ static void restoreDisplay(const saved_display_t* display)
+@@ -267,9 +281,8 @@ static void restoreDisplay(const saved_display_t* display)
      REG_DISPCNT_SUB = display->dispcntSub;
  }
  
@@ -3221,7 +3259,7 @@ index 13ed57e..722c55d 100644
  // file of the menu meanwhile, unless they are not needed (during a load). Without the screens, the screens show the
  // colors given for each step instead.
  
-@@ -287,10 +299,10 @@ static bool hasScreens(void)
+@@ -287,10 +300,10 @@ static bool hasScreens(void)
      return resident_header.saveStates.screensRunCount != 0;
  }
  
@@ -3234,7 +3272,7 @@ index 13ed57e..722c55d 100644
  }
  
  static void* bankAddress(u32 bank)
-@@ -340,8 +352,9 @@ static void showScreen(u32 screen, u16 color)
+@@ -340,8 +353,9 @@ static void showScreen(u32 screen, u16 color)
      if (bank < 4 && rts_transferRuns(resident_header.dldiDriver, saveStates->screensRuns, saveStates->screensRunCount,
              1 + screen * RTS_SCREEN_SECTORS, RTS_SCREEN_SECTORS, bankAddress(bank), false))
      {
@@ -3246,7 +3284,7 @@ index 13ed57e..722c55d 100644
          REG_DISPCNT = DISPCNT_VRAM_DISPLAY | DISPCNT_VRAM_BANK(bank);
      }
      else
-@@ -350,6 +363,17 @@ static void showScreen(u32 screen, u16 color)
+@@ -350,6 +364,17 @@ static void showScreen(u32 screen, u16 color)
      }
  }
  
@@ -3264,7 +3302,7 @@ index 13ed57e..722c55d 100644
  /// @brief Gives the borrowed bank back to the game, with its contents if they were kept. The screens show only the
  ///        background color then.
  static void returnScreenBank(void)
-@@ -468,11 +492,10 @@ static void fillHeader(rts_state_header_t* header)
+@@ -468,11 +493,10 @@ static void fillHeader(rts_state_header_t* header)
      header->excludedEnd = (u32)resident->list + resident->list->length;
  }
  
@@ -3278,7 +3316,7 @@ index 13ed57e..722c55d 100644
  }
  
  static vu8* vramCntRegister(u32 bank)
-@@ -635,6 +658,7 @@ static void readIoRegisters(rts_state_regs_t* regs)
+@@ -635,6 +659,7 @@ static void readIoRegisters(rts_state_regs_t* regs)
      // The card lock is taken: EXMEMCNT as the game had it.
      regs->exmemCnt = sGameExmemcnt;
      regs->gxStat = REG_GXSTAT;
@@ -3286,7 +3324,7 @@ index 13ed57e..722c55d 100644
  }
  
  static bool isGeometryOn(void)
-@@ -711,6 +735,17 @@ static bool saveArm9Start(void)
+@@ -711,6 +736,17 @@ static bool saveArm9Start(void)
      return true;
  }
  
@@ -3304,7 +3342,7 @@ index 13ed57e..722c55d 100644
  /// @brief Writes the memory of the arm9 side and the registers section. Returns false if it failed.
  static bool saveArm9Memory(void)
  {
-@@ -734,7 +769,7 @@ static bool saveArm9Memory(void)
+@@ -734,7 +770,7 @@ static bool saveArm9Memory(void)
          showScreen(RTS_SCREEN_SAVING, RTS_COLOR_BUSY);
      }
      ok = ok &&
@@ -3313,7 +3351,7 @@ index 13ed57e..722c55d 100644
          stateTransfer(RTS_SECTION_REGS, 1, sRegs.words, true);
      *numberOfCheats = cheats;
      return ok;
-@@ -936,9 +971,12 @@ static bool readRamRange(u32 start, u32 end)
+@@ -936,9 +972,12 @@ static bool readRamRange(u32 start, u32 end)
          if (inSector == 0 && end - start >= RTS_SECTOR_SIZE)
          {
              u32 count = (end - start) / RTS_SECTOR_SIZE;
@@ -3326,7 +3364,7 @@ index 13ed57e..722c55d 100644
          }
          else
          {
-@@ -1023,6 +1061,34 @@ static void restoreTimers(const rts_state_regs_t* regs)
+@@ -1023,6 +1062,51 @@ static void restoreTimers(const rts_state_regs_t* regs)
      }
  }
  
@@ -3358,10 +3396,36 @@ index 13ed57e..722c55d 100644
 +    }
 +}
 +
++static bool isFromThisBios(void)
++{
++    u32 address = sRegs.regs.cpu.irqSp + HOOK_LR_OFFSET;
++    u32 dtcm = address - getDtcmAddress();
++    u32 ram = address - RTS_RAM_ADDRESS;
++    u32 offset;
++    if (dtcm < RTS_DTCM_SIZE)
++        offset = RTS_SECTION_DTCM * RTS_SECTOR_SIZE + dtcm;
++    else if (ram < RTS_RAM_SIZE)
++        offset = RTS_SECTION_RAM * RTS_SECTOR_SIZE + ram;
++    else
++        return false;
++    return stateTransfer(offset / RTS_SECTOR_SIZE, 1, sSector.words, false) &&
++        sSector.words[offset % RTS_SECTOR_SIZE / 4] == *(vu32*)(resident_hookIrqSp + HOOK_LR_OFFSET) &&
++        stateTransfer(RTS_SECTION_HEADER, 1, sSector.words, false);
++}
++
  /// @brief Checks that the state file holds a complete state of this game, saved with the same memory layout.
  static bool isStateLoadable(void)
  {
-@@ -1058,6 +1124,8 @@ static void runLoad(void)
+@@ -1040,7 +1124,7 @@ static bool isStateLoadable(void)
+         saved->gameCode == current.gameCode && saved->itcmAddress == current.itcmAddress &&
+         saved->dtcmAddress == current.dtcmAddress && saved->excludedStart == current.excludedStart &&
+         saved->excludedEnd == current.excludedEnd &&
+-        stateTransfer(RTS_SECTION_REGS, 1, sRegs.words, false);
++        stateTransfer(RTS_SECTION_REGS, 1, sRegs.words, false) && isFromThisBios();
+ }
+ 
+ /// @brief Loads the state and continues the game from it; does not return. The card lock must be taken. If the state
+@@ -1058,6 +1142,8 @@ static void runLoad(void)
      const rts_state_regs_t* regs = &sRegs.regs;
      // sSector, which holds the header now, is reused while main memory is loaded.
      bool stateHasArm7 = sSector.header.flags & RTS_STATE_FLAG_ARM7;
@@ -3370,7 +3434,7 @@ index 13ed57e..722c55d 100644
      showBlank(RTS_COLOR_BUSY);
      // The arm7 is paused while memory is loaded, so that it does not use main memory meanwhile. Without an answer it
      // keeps running, and only the arm9 side is loaded.
-@@ -1086,7 +1154,8 @@ static void runLoad(void)
+@@ -1086,7 +1172,8 @@ static void runLoad(void)
      u32 excludedEnd = excludedStart + resident->list->length;
      bool ok =
          readRamRange(RTS_RAM_ADDRESS, excludedStart) &&
@@ -3380,7 +3444,7 @@ index 13ed57e..722c55d 100644
          stateTransfer(RTS_SECTION_ITCM, RTS_ITCM_SIZE / RTS_SECTOR_SIZE, (void*)getItcmAddress(), false) &&
          stateTransfer(RTS_SECTION_DTCM, RTS_DTCM_SIZE / RTS_SECTOR_SIZE, (void*)getDtcmAddress(), false);
      returnScreenBank();
-@@ -1108,6 +1177,8 @@ static void runLoad(void)
+@@ -1108,6 +1195,8 @@ static void runLoad(void)
          showScreen(RTS_SCREEN_LOAD_BROKEN, RTS_COLOR_FAIL);
          while (true);
      }
@@ -3389,7 +3453,7 @@ index 13ed57e..722c55d 100644
      writeIoRegisters(regs, false);
      REG_GXSTAT = regs->gxStat & GXSTAT_FIFO_IRQ_MASK;
      *numberOfCheats = cheats;
-@@ -1136,18 +1207,49 @@ static void runLoad(void)
+@@ -1136,18 +1225,49 @@ static void runLoad(void)
      unlockCard();
      rts_flushAllCaches();
      restoreTimers(regs);
@@ -3443,7 +3507,7 @@ index 13ed57e..722c55d 100644
      if (sSaveFrames == 0 && sLoadFrames == 0)
          return false;
  
-@@ -1207,15 +1309,22 @@ bool saveStates_beforeMenu(void)
+@@ -1207,15 +1327,22 @@ bool saveStates_beforeMenu(void)
  void saveStates_afterMenu(bool arm7Paused)
  {
      resident_header.saveStates.menuArm7Paused = false;

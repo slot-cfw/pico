@@ -1,7 +1,7 @@
 #include "check.h"
 #include "store.h"
 
-#define SWITCHES "save_on_eject_gbc=off\nsave_on_eject_gb=off\nscreen_size=original\n"
+#define SWITCHES "save_on_eject_gbc=off\nsave_on_eject_gb=off\nnds_states=off\nscreen_size=original\n"
 
 static bool saves_gb(const char *root)
 {
@@ -57,7 +57,21 @@ static void switches_survive_a_round_trip(void)
     settings_t read;
     settings_read(root, &read);
     CHECK(read.save_on_eject[SYSTEM_GBC] && !read.save_on_eject[SYSTEM_GB]);
-    CHECK(has_text(root, "_slot/settings.txt", "save_on_eject_gbc=on\nsave_on_eject_gb=off\nscreen_size=original\n"));
+    CHECK(has_text(root, "_slot/settings.txt", "save_on_eject_gbc=on\nsave_on_eject_gb=off\nnds_states=off\nscreen_size=original\n"));
+    remove_tree(root);
+}
+
+static void nds_states_are_off_until_chosen(void)
+{
+    const char *root = temp_root();
+    settings_t settings;
+    settings_read(root, &settings);
+    CHECK(!settings.nds_states);
+    settings.nds_states = true;
+    CHECK(settings_write(root, &settings));
+    settings_t read;
+    settings_read(root, &read);
+    CHECK(read.nds_states);
     remove_tree(root);
 }
 
@@ -144,6 +158,7 @@ int main(void)
     survives_power_loss_while_writing();
     switches_have_the_agreed_defaults();
     switches_survive_a_round_trip();
+    nds_states_are_off_until_chosen();
     screen_size_is_large_until_chosen();
     lost_writes_keep_the_old_settings();
     last_game_round_trips();

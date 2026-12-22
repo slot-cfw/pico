@@ -260,7 +260,7 @@ static void switches_turn_on_and_off(void)
     settings_t settings = { 0 };
     static const int rows[] = { ROW_EJECT_GBC, ROW_EJECT_GB };
     bool *const switches[] = { &settings.save_on_eject[SYSTEM_GBC], &settings.save_on_eject[SYSTEM_GB] };
-    CHECK(ROW_COUNT == 4);
+    CHECK(ROW_COUNT == 5);
     for (int i = 0; i < 2; i++)
     {
         int row = rows[i];
@@ -290,6 +290,29 @@ static void screen_size_steps_through_three(void)
     CHECK(set(&row, &settings, (input_t){ .a = true }) == SETTINGS_CHANGED && settings.screen_size == SCREEN_ORIGINAL);
     CHECK(tap(&row, &settings, 210, ROW_Y + row * ROW_STEP + 8) == SETTINGS_CHANGED && settings.screen_size == SCREEN_LARGE);
     CHECK(set(&row, &settings, (input_t){ .left = true }) == SETTINGS_CHANGED && settings.screen_size == SCREEN_ORIGINAL);
+}
+
+static void experimental_has_its_own_page(void)
+{
+    settings_t settings = { 0 };
+    int row = ROW_EXPERIMENTAL;
+    CHECK(strcmp(settings_value(&settings, row), "") == 0);
+    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_STAY && row == ROW_EXPERIMENTAL);
+    CHECK(set(&row, &settings, (input_t){ .a = true }) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(strcmp(settings_value(&settings, row), "OFF") == 0);
+    CHECK(set(&row, &settings, (input_t){ .up = true }) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(set(&row, &settings, (input_t){ .down = true }) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(set(&row, &settings, (input_t){ .a = true }) == SETTINGS_CHANGED && settings.nds_states);
+    CHECK(strcmp(settings_value(&settings, row), "ON") == 0);
+    CHECK(set(&row, &settings, (input_t){ .left = true }) == SETTINGS_CHANGED && !settings.nds_states);
+    CHECK(tap(&row, &settings, 210, settings_row_y(ROW_NDS_STATES) + 8) == SETTINGS_CHANGED && settings.nds_states);
+    CHECK(tap(&row, &settings, 210, ROW_Y + 8) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(tap(&row, &settings, 210, FOOTER_Y - 4) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(set(&row, &settings, (input_t){ .b = true }) == SETTINGS_STAY && row == ROW_EXPERIMENTAL);
+    CHECK(tap(&row, &settings, 100, settings_row_y(ROW_EXPERIMENTAL) + 8) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(tap(&row, &settings, 50, FOOTER_Y + 4) == SETTINGS_STAY && row == ROW_EXPERIMENTAL);
+    CHECK(tap(&row, &settings, 200, FOOTER_Y + 4) == SETTINGS_STAY && row == ROW_NDS_STATES);
+    CHECK(set(&row, &settings, (input_t){ .start = true }) == SETTINGS_CLOSE);
 }
 
 static void settings_answer_to_touch(void)
@@ -349,6 +372,7 @@ int main(void)
     the_title_stands_in_for_a_missing_logo();
     settings_change_and_close();
     screen_size_steps_through_three();
+    experimental_has_its_own_page();
     settings_answer_to_touch();
     switches_turn_on_and_off();
     footers_answer_to_touch();

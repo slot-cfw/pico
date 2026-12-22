@@ -24,6 +24,7 @@ static const struct
 } switches[] = {
     { "save_on_eject_gbc", offsetof(settings_t, save_on_eject) + SYSTEM_GBC * sizeof(bool), true },
     { "save_on_eject_gb", offsetof(settings_t, save_on_eject) + SYSTEM_GB * sizeof(bool), true },
+    { "nds_states", offsetof(settings_t, nds_states), false },
 };
 #define SWITCH_COUNT (sizeof(switches) / sizeof(switches[0]))
 

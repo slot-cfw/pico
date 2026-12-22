@@ -15,11 +15,13 @@
 #define MESSAGE_Y 52
 #define LOADING_Y 74
 
-static const char *const row_names[ROW_COUNT] = {
+static const char *const row_names[ROW_TOTAL] = {
     [ROW_EJECT_GBC] = "SAVE ON EJECT GBC",
     [ROW_EJECT_GB] = "SAVE ON EJECT GB",
     [ROW_SCREEN_SIZE] = "GB/GBC SCREEN",
+    [ROW_EXPERIMENTAL] = "EXPERIMENTAL",
     [ROW_PICO_LAUNCHER] = "OPEN PICO LAUNCHER",
+    [ROW_NDS_STATES] = "NDS STATES",
 };
 
 void draw_table(canvas_t *canvas, const theme_t *theme)
@@ -126,12 +128,12 @@ void draw_carousel_bottom(canvas_t *canvas, const theme_t *theme, const carousel
 
 static int row_y(const theme_t *theme, int row)
 {
-    return ROW_Y + row * ROW_STEP + (ROW_STEP - font_height(theme->small)) / 2;
+    return settings_row_y(row) + (ROW_STEP - font_height(theme->small)) / 2;
 }
 
 static void draw_row(canvas_t *canvas, const theme_t *theme, int row, bool chosen, const char *name)
 {
-    int middle = ROW_Y + row * ROW_STEP + ROW_STEP / 2;
+    int middle = settings_row_y(row) + ROW_STEP / 2;
     for (int i = 0; chosen && i < 5; i++)
         canvas_rect(canvas, MENU_X - 12 + i, middle - 4 + i, 1, 9 - i * 2, WHITE);
     canvas_text_spaced(canvas, theme->small, MENU_X, row_y(theme, row), name, chosen ? WHITE : FAINT, SPACE);
@@ -147,13 +149,19 @@ static void draw_dark_table(canvas_t *canvas, const theme_t *theme)
 void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *settings, int row)
 {
     draw_dark_table(canvas, theme);
-    for (int i = 0; i < ROW_COUNT; i++)
+    bool experimental = row >= ROW_COUNT;
+    if (experimental)
+    {
+        const char *title = row_names[ROW_EXPERIMENTAL];
+        canvas_text_spaced(canvas, theme->small, (SCREEN_W - spaced_width(theme->small, title, SPACE)) / 2, row_y(theme, 0), title, WHITE, SPACE);
+    }
+    for (int i = experimental ? ROW_COUNT : 0; i < (experimental ? ROW_TOTAL : ROW_COUNT); i++)
     {
         draw_row(canvas, theme, i, row == i, row_names[i]);
         const char *value = settings_value(settings, i);
         canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, i), value, row == i ? WHITE : FAINT, SPACE);
     }
-    canvas_hints(canvas, theme->tiny, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);
+    canvas_hints(canvas, theme->tiny, "B BACK", row == ROW_PICO_LAUNCHER || row == ROW_EXPERIMENTAL ? "A OPEN" : NULL);
 }
 
 void draw_loading(canvas_t *canvas, const theme_t *theme, const game_t *game)

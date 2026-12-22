@@ -174,6 +174,11 @@ bool carousel_step(carousel_t *carousel, int frames)
     return moving;
 }
 
+int settings_row_y(int row)
+{
+    return ROW_Y + (row < ROW_COUNT ? row : row - ROW_COUNT + 2) * ROW_STEP;
+}
+
 static bool *settings_switch(settings_t *settings, int row)
 {
     switch (row)
@@ -182,6 +187,8 @@ static bool *settings_switch(settings_t *settings, int row)
         return &settings->save_on_eject[SYSTEM_GBC];
     case ROW_EJECT_GB:
         return &settings->save_on_eject[SYSTEM_GB];
+    case ROW_NDS_STATES:
+        return &settings->nds_states;
     default:
         return NULL;
     }
@@ -213,35 +220,63 @@ static settings_action_t turn(bool *at, bool on)
     return SETTINGS_CHANGED;
 }
 
+static settings_action_t leave_page(int *row)
+{
+    if (*row < ROW_COUNT)
+        return SETTINGS_CLOSE;
+    *row = ROW_EXPERIMENTAL;
+    return SETTINGS_STAY;
+}
+
+static settings_action_t open_row(int *row)
+{
+    if (*row == ROW_PICO_LAUNCHER)
+        return SETTINGS_PICO_LAUNCHER;
+    if (*row == ROW_EXPERIMENTAL)
+        *row = ROW_NDS_STATES;
+    return SETTINGS_STAY;
+}
+
+static int row_at(int row, int y)
+{
+    int end = row < ROW_COUNT ? ROW_COUNT : ROW_TOTAL;
+    for (int i = row < ROW_COUNT ? 0 : ROW_COUNT; i < end; i++)
+        if (y >= settings_row_y(i) && y < settings_row_y(i) + ROW_STEP)
+            return i;
+    return -1;
+}
+
 static settings_action_t touch_settings(int *row, settings_t *settings, const input_t *input)
 {
     char key = footer_key(input);
     if (key)
-        return key == 'B' ? SETTINGS_CLOSE : *row == ROW_PICO_LAUNCHER ? SETTINGS_PICO_LAUNCHER : SETTINGS_STAY;
-    int touched = input->touch_y < ROW_Y ? -1 : (input->touch_y - ROW_Y) / ROW_STEP;
-    if (touched < 0 || touched >= ROW_COUNT)
+        return key == 'B' ? leave_page(row) : open_row(row);
+    int touched = row_at(*row, input->touch_y);
+    if (touched < 0)
         return SETTINGS_STAY;
     *row = touched;
-    if (touched == ROW_PICO_LAUNCHER)
-        return SETTINGS_PICO_LAUNCHER;
+    bool *at = settings_switch(settings, touched);
+    if (!at && touched != ROW_SCREEN_SIZE)
+        return open_row(row);
     if (input->touch_x < VALUE_X)
         return SETTINGS_STAY;
     if (touched == ROW_SCREEN_SIZE)
         return resize(settings, (settings->screen_size + 1) % SCREEN_SIZE_COUNT);
-    bool *at = settings_switch(settings, touched);
     return turn(at, !*at);
 }
 
 settings_action_t settings_input(int *row, settings_t *settings, const input_t *input)
 {
-    if (input->b || input->start)
+    if (input->start)
         return SETTINGS_CLOSE;
+    if (input->b)
+        return leave_page(row);
     if (input->touched)
         return touch_settings(row, settings, input);
     bool *at = settings_switch(settings, *row);
-    if (input->up && *row > 0)
+    if (input->up && *row != 0 && *row != ROW_COUNT)
         (*row)--;
-    else if (input->down && *row < ROW_COUNT - 1)
+    else if (input->down && *row != ROW_COUNT - 1 && *row != ROW_TOTAL - 1)
         (*row)++;
     else if (at && (input->a || input->left != input->right))
         return turn(at, input->a ? !*at : input->right);
@@ -249,7 +284,7 @@ settings_action_t settings_input(int *row, settings_t *settings, const input_t *
         return resize(settings, (settings->screen_size + 1) % SCREEN_SIZE_COUNT);
     else if (*row == ROW_SCREEN_SIZE && input->left != input->right)
         return resize(settings, (int)settings->screen_size + (input->right ? 1 : -1));
-    else if (*row == ROW_PICO_LAUNCHER && input->a)
-        return SETTINGS_PICO_LAUNCHER;
+    else if (input->a)
+        return open_row(row);
     return SETTINGS_STAY;
 }

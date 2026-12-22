@@ -132,6 +132,8 @@ int main(int argc, char **argv)
     save("settings");
     draw_settings(&bottom, &theme, &settings, ROW_PICO_LAUNCHER);
     save("settings-open");
+    draw_settings(&bottom, &theme, &settings, ROW_NDS_STATES);
+    save("settings-experimental");
     draw_message(&bottom, &theme, "NO EJECT", "This game cannot be ejected. To leave it, turn the console off.", "B BACK", "A PLAY");
     save("message");
     library_t none = { 0 };
