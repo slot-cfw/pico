@@ -31,6 +31,7 @@ fs.mkdirSync(path.join(assets, version), { recursive: true });
 for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(assets, version, name), bytes);
 fs.writeFileSync(path.join(assets, "manifest.json"), JSON.stringify({ version, packed: files["pack.xz"].length, size: +tool("pack.size") }));
 fs.cpSync(path.join(toolsDir, "licenses"), path.join(assets, "licenses"), { recursive: true });
+fs.copyFileSync(path.join(here, "../licenses/pico-loader.txt"), path.join(assets, "licenses/pico-loader.txt"));
 for (const name of ["main.mjs", "builder.css"]) fs.copyFileSync(path.join(here, "page", name), path.join(assets, name));
 for (const name of ["builder.md", "builder-tools.md"]) fs.copyFileSync(path.join(here, "page", name), path.join(out, name));
 const total = Object.values(files).reduce((a, b) => a + b.length, 0);

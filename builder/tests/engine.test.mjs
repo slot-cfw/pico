@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { applyEdit, editsFromPatch, fetchSource, pickWorkers, runPlan, toJobs, unpack, unxz, BuildError } from "../page/engine.mjs";
+import { strip } from "../edits.mjs";
 
 const bytes = (s) => new TextEncoder().encode(s);
 const text = (b) => new TextDecoder().decode(b);
@@ -46,6 +47,21 @@ test("edits rebuild the patched files", () => {
   const before = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
   assert.equal(text(applyEdit(bytes(before), a)), "one\nTWO\nmore\nthree\nfour\nfive\nsix\nseven\neight\nafter\nnine\n");
   assert.equal(text(applyEdit(undefined, b)), "int x;\nint y;\n");
+});
+
+test("a stripped patch keeps the edits and none of the original lines", () => {
+  const stripped = strip(patch);
+  assert.deepEqual(editsFromPatch(stripped), editsFromPatch(patch));
+  assert.equal(strip(stripped), stripped);
+  for (const word of ["one", "two", "three", "four", "tail", "eight", "nine"]) assert.ok(!stripped.includes(word), word);
+  assert.ok(stripped.includes("@@ -2,1 +2,2 @@\n-\n+TWO\n+more\n@@ -8,0 +10,1 @@\n+after\n"));
+});
+
+test("a patch that cannot be stripped safely is refused", () => {
+  assert.throws(() => strip(patch + "\\ No newline at end of file\n"));
+  assert.throws(() => strip("diff --git a/a b/b\nrename from a\nrename to b\n"));
+  assert.throws(() => strip("diff --git a/a b/a\ndeleted file mode 100644\n"));
+  assert.throws(() => strip(""));
 });
 
 test("packed files come back with their names", () => {
