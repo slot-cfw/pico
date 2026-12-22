@@ -36,6 +36,19 @@ index 3b96719..b545485 100644
  clean:
  	$(V)rm -rf $(BUILDDIR) $(BIN)
  
+diff --git a/source/arm7/source/fat/ffconf.h b/source/arm7/source/fat/ffconf.h
+index 3ec2e16..9deeffa 100644
+--- a/source/arm7/source/fat/ffconf.h
++++ b/source/arm7/source/fat/ffconf.h
+@@ -46,7 +46,7 @@
+ /* This option switches fast seek function. (0:Disable or 1:Enable) */
+ 
+ 
+-#define FF_USE_EXPAND	0
++#define FF_USE_EXPAND	1
+ /* This option switches f_expand function. (0:Disable or 1:Enable) */
+ 
+ 
 diff --git a/source/arm7/source/main.cpp b/source/arm7/source/main.cpp
 index cfd18f4..84b417a 100644
 --- a/source/arm7/source/main.cpp
@@ -481,7 +494,7 @@ index c1ae43c..0c4ae29 100644
  /// @brief Returns whether \p keys is a combination that can be pressed: at least one supported button, and neither
  ///        Up and Down nor Left and Right together, since the D-pad cannot press opposite directions at once.
 diff --git a/source/installer/installer.cpp b/source/installer/installer.cpp
-index b0f6ef5..193d7a0 100644
+index b0f6ef5..2f6e966 100644
 --- a/source/installer/installer.cpp
 +++ b/source/installer/installer.cpp
 @@ -20,7 +20,7 @@ extern "C" parasite_installer_header_t installer_header;
@@ -512,6 +525,14 @@ index b0f6ef5..193d7a0 100644
      auto& header = installer_header;
      header.status = PARASITE_INSTALLER_STATUS_INVALID_SDK_DATA;
      auto rom = (const nds_header_ntr_t*)0x02FFFE00;
+@@ -183,6 +193,7 @@ extern "C" void installer_run()
+     resident->menuAddress = menuAddress;
+     resident->irqHandlerContinueAddress = irqHandlerAddress + continueWords * 4;
+     resident->cardLockAddress = params->sdkVersion >= 0x05000000 ? 0x02FFFFE0 : 0x027FFFE0;
++    resident->saveStates.hookAddressWord = irqHandlerAddress + 8 * 4;
+     saveStates_install(resident, list, toGameAddress(resident), installer_flush); // DSInGameMenu
+ 
+     // The game protects the arm7 memory from the arm9 (a protection region without access). The first words of
 diff --git a/source/menu/cheatMenu.c b/source/menu/cheatMenu.c
 index dbc8395..75fc1cc 100644
 --- a/source/menu/cheatMenu.c
@@ -2663,7 +2684,7 @@ index de92636..701559a 100644
 +    sPreviousCombo = false;
  }
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
-index 39acd8d..dfe1d93 100644
+index 39acd8d..5156466 100644
 --- a/source/savestates/common/SaveStates.h
 +++ b/source/savestates/common/SaveStates.h
 @@ -18,8 +18,8 @@
@@ -2769,7 +2790,7 @@ index 39acd8d..dfe1d93 100644
      /// @brief Messages to the arm9 that the arm7 part sends when it continues (written by the arm9).
      volatile u32 arm9FifoCount;
      volatile u32 arm9Fifo[RTS_FIFO_WORDS];
-@@ -285,10 +303,9 @@ typedef struct __attribute__((aligned(32)))
+@@ -285,19 +303,18 @@ typedef struct __attribute__((aligned(32)))
      u32 slot;
      /// @brief RTS_MENU_REQUEST_*, set by the menu when it closes.
      u32 menuRequest;
@@ -2777,11 +2798,13 @@ index 39acd8d..dfe1d93 100644
 -    u32 menuPage;
      /// @brief Whether the arm7 side is paused while the menu is open (set by the resident part).
      u32 menuArm7Paused;
+-    u32 padding3[3];
 +    u32 requestSector;
-     u32 padding3[3];
++    u32 hookAddressWord;
++    u32 padding3[2];
      /// @brief The sectors of the screens of a save or load, or 0 runs if there are none (set by the parasite).
      u32 screensRunCount;
-@@ -296,8 +313,7 @@ typedef struct __attribute__((aligned(32)))
+     rts_sector_run_t screensRuns[RTS_MENU_MAX_FILE_RUNS];
      /// @brief The sectors of the VRAM file of the menu, or 0 runs if there is none (set by the parasite).
      u32 swapRunCount;
      rts_sector_run_t swapRuns[RTS_MENU_MAX_FILE_RUNS];
@@ -2938,7 +2961,7 @@ index 0000000..331c7db
 +        OAM_SUB[i * 4] = OBJ_DISABLED;
 +}
 diff --git a/source/savestates/parasite/saveStatesParasite.h b/source/savestates/parasite/saveStatesParasite.h
-index 01ac012..fa83e4b 100644
+index 01ac012..8ad7117 100644
 --- a/source/savestates/parasite/saveStatesParasite.h
 +++ b/source/savestates/parasite/saveStatesParasite.h
 @@ -12,7 +12,6 @@
@@ -2959,13 +2982,57 @@ index 01ac012..fa83e4b 100644
  }
  
  /// @brief Copies the arm7 part of the save states to \p arm7Offset from the start of the resident part.
-@@ -134,22 +134,35 @@ static inline bool saveStates_prepareRuns(const char* path, u32 size, bool creat
+@@ -134,25 +134,93 @@ static inline bool saveStates_prepareRuns(const char* path, u32 size, bool creat
      return ok;
  }
  
 -/// @brief Prepares what the menu needs to draw its own interface (see savestates/menu/canvas.c): the colors of the
 -///        theme of Pico Launcher and the file where the menu keeps the VRAM bank it borrows (without it the menu has
 -///        the look of Pico Cheat Menu), and the screens of a save or load (without them, a save or load shows colors).
++static inline bool saveStates_joinFile(const char* path, u32 size, bool copy)
++{
++    static const char joinedPath[] = RTS_MENU_DIRECTORY "/joined.tmp";
++    const u32 bufferSize = 16 * 1024;
++    FIL source;
++    FIL joined;
++    if (copy && f_open(&source, path, FA_READ) != FR_OK)
++        return false;
++    void* buffer = copy ? malloc(bufferSize) : nullptr;
++    bool ok = !copy || buffer;
++    if (ok && f_open(&joined, joinedPath, FA_CREATE_ALWAYS | FA_READ | FA_WRITE) == FR_OK)
++    {
++        ok = f_expand(&joined, size, 1) == FR_OK;
++        for (u32 done = 0; ok && copy && done < size;)
++        {
++            UINT wanted = size - done < bufferSize ? size - done : bufferSize;
++            UINT read = 0;
++            UINT written = 0;
++            ok = f_read(&source, buffer, wanted, &read) == FR_OK && read == wanted &&
++                f_write(&joined, buffer, wanted, &written) == FR_OK && written == wanted;
++            done += wanted;
++        }
++        ok = f_close(&joined) == FR_OK && ok;
++        if (!ok)
++            f_unlink(joinedPath);
++    }
++    else
++    {
++        ok = false;
++    }
++    free(buffer);
++    if (copy)
++        f_close(&source);
++    if (!ok)
++        return false;
++    FRESULT removed = f_unlink(path);
++    if (removed != FR_OK && removed != FR_NO_FILE)
++    {
++        f_unlink(joinedPath);
++        return false;
++    }
++    return f_rename(joinedPath, path) == FR_OK;
++}
++
 +static inline bool saveStates_hasScreens()
 +{
 +    FIL file;
@@ -2993,15 +3060,33 @@ index 01ac012..fa83e4b 100644
      FRESULT made = f_mkdir(RTS_MENU_DIRECTORY);
      if (made == FR_OK || made == FR_EXIST)
      {
-         saveStates_prepareRuns(RTS_MENU_SWAP_PATH, RTS_MENU_SWAP_SIZE, true, saveStates->swapRuns,
-             RTS_MENU_MAX_FILE_RUNS, &saveStates->swapRunCount);
+-        saveStates_prepareRuns(RTS_MENU_SWAP_PATH, RTS_MENU_SWAP_SIZE, true, saveStates->swapRuns,
+-            RTS_MENU_MAX_FILE_RUNS, &saveStates->swapRunCount);
 -        // The screens of a save or load, with the colors of the theme.
 -        if (screens_prepare(saveStates->menuColors))
-+        if (saveStates_hasScreens())
++        if (!saveStates_prepareRuns(RTS_MENU_SWAP_PATH, RTS_MENU_SWAP_SIZE, true, saveStates->swapRuns,
++                RTS_MENU_MAX_FILE_RUNS, &saveStates->swapRunCount) &&
++            saveStates_joinFile(RTS_MENU_SWAP_PATH, RTS_MENU_SWAP_SIZE, false))
          {
-             saveStates_prepareRuns(RTS_MENU_SCREENS_PATH, RTS_SCREENS_SECTORS * RTS_SECTOR_SIZE, false,
-                 saveStates->screensRuns, RTS_MENU_MAX_FILE_RUNS, &saveStates->screensRunCount);
-@@ -180,6 +193,27 @@ static inline bool saveStates_getFilePath(const char* romPath, u32 romPathSize,
+-            saveStates_prepareRuns(RTS_MENU_SCREENS_PATH, RTS_SCREENS_SECTORS * RTS_SECTOR_SIZE, false,
+-                saveStates->screensRuns, RTS_MENU_MAX_FILE_RUNS, &saveStates->screensRunCount);
++            saveStates_prepareRuns(RTS_MENU_SWAP_PATH, RTS_MENU_SWAP_SIZE, true, saveStates->swapRuns,
++                RTS_MENU_MAX_FILE_RUNS, &saveStates->swapRunCount);
++        }
++        if (saveStates_hasScreens())
++        {
++            const u32 screensSize = RTS_SCREENS_SECTORS * RTS_SECTOR_SIZE;
++            if (!saveStates_prepareRuns(RTS_MENU_SCREENS_PATH, screensSize, false, saveStates->screensRuns,
++                    RTS_MENU_MAX_FILE_RUNS, &saveStates->screensRunCount) &&
++                saveStates_joinFile(RTS_MENU_SCREENS_PATH, screensSize, true))
++            {
++                saveStates_prepareRuns(RTS_MENU_SCREENS_PATH, screensSize, false, saveStates->screensRuns,
++                    RTS_MENU_MAX_FILE_RUNS, &saveStates->screensRunCount);
++            }
+         }
+     }
+ }
+@@ -180,6 +248,27 @@ static inline bool saveStates_getFilePath(const char* romPath, u32 romPathSize,
      return true;
  }
  
@@ -3029,7 +3114,7 @@ index 01ac012..fa83e4b 100644
  /// @brief Creates the state file of the game, or extends it to its size, and stores its sector runs in the resident
  ///        part, which saves and loads the states while the game runs. If the file cannot be prepared, the save states
  ///        are off (no runs) and the cheat menu works as usual.
-@@ -192,6 +226,8 @@ static inline void saveStates_prepareFile(cheat_menu_resident_t* resident, const
+@@ -192,6 +281,8 @@ static inline void saveStates_prepareFile(cheat_menu_resident_t* resident, const
      FRESULT made = f_mkdir(RTS_STATE_DIRECTORY);
      if (made != FR_OK && made != FR_EXIST)
          return;
@@ -3039,7 +3124,7 @@ index 01ac012..fa83e4b 100644
          resident->saveStates.stateRuns, RTS_STATE_MAX_FILE_RUNS, &resident->saveStates.stateRunCount);
  }
 diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
-index 13ed57e..12210ec 100644
+index 13ed57e..fa238fa 100644
 --- a/source/savestates/resident/saveState.c
 +++ b/source/savestates/resident/saveState.c
 @@ -12,7 +12,7 @@
@@ -3201,7 +3286,16 @@ index 13ed57e..12210ec 100644
          }
          else
          {
-@@ -1086,7 +1121,8 @@ static void runLoad(void)
+@@ -1058,6 +1093,8 @@ static void runLoad(void)
+     const rts_state_regs_t* regs = &sRegs.regs;
+     // sSector, which holds the header now, is reused while main memory is loaded.
+     bool stateHasArm7 = sSector.header.flags & RTS_STATE_FLAG_ARM7;
++    vu32* hookAddressWord = (vu32*)resident->saveStates.hookAddressWord;
++    u32 hookAddress = *hookAddressWord;
+     showBlank(RTS_COLOR_BUSY);
+     // The arm7 is paused while memory is loaded, so that it does not use main memory meanwhile. Without an answer it
+     // keeps running, and only the arm9 side is loaded.
+@@ -1086,7 +1123,8 @@ static void runLoad(void)
      u32 excludedEnd = excludedStart + resident->list->length;
      bool ok =
          readRamRange(RTS_RAM_ADDRESS, excludedStart) &&
@@ -3211,7 +3305,16 @@ index 13ed57e..12210ec 100644
          stateTransfer(RTS_SECTION_ITCM, RTS_ITCM_SIZE / RTS_SECTOR_SIZE, (void*)getItcmAddress(), false) &&
          stateTransfer(RTS_SECTION_DTCM, RTS_DTCM_SIZE / RTS_SECTOR_SIZE, (void*)getDtcmAddress(), false);
      returnScreenBank();
-@@ -1142,12 +1178,42 @@ static void runLoad(void)
+@@ -1108,6 +1146,8 @@ static void runLoad(void)
+         showScreen(RTS_SCREEN_LOAD_BROKEN, RTS_COLOR_FAIL);
+         while (true);
+     }
++    if (hookAddressWord[-1] == RTS_ARM_LDR_PC_NEXT_WORD)
++        *hookAddressWord = hookAddress;
+     writeIoRegisters(regs, false);
+     REG_GXSTAT = regs->gxStat & GXSTAT_FIFO_IRQ_MASK;
+     *numberOfCheats = cheats;
+@@ -1142,12 +1182,42 @@ static void runLoad(void)
  // ---------------------------------------------------------------------------------------------------------------------
  // Entry points for resident.c
  
@@ -3258,7 +3361,7 @@ index 13ed57e..12210ec 100644
      if (sSaveFrames == 0 && sLoadFrames == 0)
          return false;
  
-@@ -1207,15 +1273,22 @@ bool saveStates_beforeMenu(void)
+@@ -1207,15 +1277,22 @@ bool saveStates_beforeMenu(void)
  void saveStates_afterMenu(bool arm7Paused)
  {
      resident_header.saveStates.menuArm7Paused = false;
