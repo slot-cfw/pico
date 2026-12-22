@@ -97,5 +97,6 @@ mcopy -s -n -Q -i "$image" ::_slot /out/ 2>>/out/log.txt
 for system in NDS GBA GBC GB; do
     mkdir -p "/out/saves/$system"
     mcopy -n -Q -i "$image" "::Games/$system/*.sav" "/out/saves/$system/" >/dev/null 2>&1
+    mcopy -n -Q -i "$image" "::Games/$system/*.ys*" "/out/saves/$system/" >/dev/null 2>&1
 done
 exit 0

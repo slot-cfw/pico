@@ -11,9 +11,22 @@ index b930c02..17c26b7 100644
  ASFLAGS	:=	-g $(ARCH)
  LDFLAGS	=	-specs=ds_arm7.specs -g $(ARCH) -Wl,-Map,$(notdir $*).map
 diff --git a/arm9/Makefile b/arm9/Makefile
-index 0dd7e31..98e516a 100644
+index 0dd7e31..ce841ba 100644
 --- a/arm9/Makefile
 +++ b/arm9/Makefile
+@@ -16,9 +16,9 @@ TARGET :=	gameyob
+ # all directories are relative to this makefile
+ #---------------------------------------------------------------------------------
+ BUILD		:=	build
+-SOURCES		:=	source
+-INCLUDES	:=	include ../include
+-DATA		:=
++SOURCES		:=	source slot
++INCLUDES	:=	include ../include slot
++DATA		:=	skin
+ GFX			:= gfx/
+ 
+ #---------------------------------------------------------------------------------
 @@ -33,6 +33,7 @@ CFLAGS	:=	-Wall -Wno-psabi -DNO_VIZ\
  			#-O3 -fpeel-loops -fno-pic -finline -fearly-inlining \
  
@@ -22,11 +35,46 @@ index 0dd7e31..98e516a 100644
  CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
  
  ASFLAGS	:=	$(ARCH) -march=armv5te -mtune=arm946e-s $(CFLAGS)
+@@ -65,10 +66,10 @@ export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
+ 					$(foreach dir,$(DATA),$(CURDIR)/$(dir)) \
+ 					$(foreach dir,$(GFX),$(CURDIR)/$(dir))
+  
+-CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
++CFILES		:=	canvas.c library.c menu.c request.c statefile.c store.c
+ CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+ SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+-BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
++BINFILES	:=	menu_small.bin menu_tiny.bin menu_wood.bin
+ GFX_FILES   :=  $(foreach dir, $(GFX),$(notdir $(wildcard $(dir)/*.png)))
+  
+ #---------------------------------------------------------------------------------
+diff --git a/arm9/include/console.h b/arm9/include/console.h
+index d811c4d..759152b 100644
+--- a/arm9/include/console.h
++++ b/arm9/include/console.h
+@@ -77,3 +77,6 @@ enum {
+     CONSOLE_COLOR_LIGHT_CYAN,
+     CONSOLE_COLOR_WHITE
+ };
++
++void setMenuOn(bool on);
++void dropConsole();
 diff --git a/arm9/include/inputhelper.h b/arm9/include/inputhelper.h
-index 0d3c1bf..8b67679 100644
+index 0d3c1bf..eecc940 100644
 --- a/arm9/include/inputhelper.h
 +++ b/arm9/include/inputhelper.h
-@@ -64,6 +64,8 @@ bool readConfigFile();
+@@ -2,6 +2,10 @@
+ #include <stdio.h>
+ #include "global.h"
+ 
++extern "C" {
++#include "statefile.h"
++}
++
+ /* All the possible MBC */
+ enum {
+     MBC0 = 0,
+@@ -64,6 +68,8 @@ bool readConfigFile();
  void writeConfigFile();
  
  void readKeys();
@@ -35,11 +83,42 @@ index 0d3c1bf..8b67679 100644
  bool keyPressed(int key);
  bool keyPressedAutoRepeat(int key);
  bool keyJustPressed(int key);
+@@ -88,7 +94,9 @@ void updateAutosave(); // Check if autosaving should be sync'ed this frame
+ char* getRomTitle();
+ void printRomInfo();
+ 
+-void saveState(int num);
++bool saveState(int num, const state_extra_t* extra);
++bool readStateExtra(int num, state_extra_t* extra);
++void setAsideState(int num);
+ int loadState(int num);
+ void deleteState(int num);
+ bool checkStateExists(int num);
+diff --git a/arm9/include/slotmenu.h b/arm9/include/slotmenu.h
+new file mode 100644
+index 0000000..4f6424b
+--- /dev/null
++++ b/arm9/include/slotmenu.h
+@@ -0,0 +1,5 @@
++#pragma once
++
++extern volatile bool slotMenuCapturing;
++
++void slotMenuOpen();
 diff --git a/arm9/source/console.cpp b/arm9/source/console.cpp
-index 1a766d8..4491655 100644
+index 1a766d8..24f9d53 100644
 --- a/arm9/source/console.cpp
 +++ b/arm9/source/console.cpp
-@@ -115,7 +115,7 @@ void consoleOutputFunc(int value) {
+@@ -71,8 +71,6 @@ void suspendFunc(int value) {
+         printMenuMessage("Saving SRAM...");
+         saveGame();
+     }
+-    printMenuMessage("Saving state...");
+-    saveState(-1);
+     printMessage[0] = '\0';
+     closeMenu();
+     selectRom();
+@@ -115,7 +113,7 @@ void consoleOutputFunc(int value) {
      }
  }
  void returnToLauncherFunc(int value) {
@@ -48,24 +127,130 @@ index 1a766d8..4491655 100644
  }
  
  void nifiEnableFunc(int value) {
+@@ -167,7 +165,6 @@ void stateSelectFunc(int value) {
+ void stateSaveFunc(int value) {
+     printMenuMessage("Saving state...");
+     muteSND();
+-    saveState(stateNum);
+     if (!isGameboyPaused())
+         unmuteSND();
+     printMenuMessage("State saved.");
+@@ -470,6 +467,13 @@ void closeMenu() {
+     unpauseGameboy();
+ }
+ 
++void setMenuOn(bool on) {
++    menuOn = on;
++}
++void dropConsole() {
++    consoleInitialized = false;
++}
++
+ bool isMenuOn() {
+     return menuOn;
+ }
+@@ -849,7 +853,9 @@ void setupUnscaledScreens() {
+ 
+         if (!(fpsOutput || timeOutput || consoleDebugOutput || isMenuOn() || isFileChooserOn())) {
+             screensToSet[!gameScreen] = false;
+-            REG_DISPCNT_SUB &= ~(3<<16); // Disable sub display
++            BG_PALETTE_SUB[0] = 0;
++            REG_DISPCNT_SUB = 1<<16;
++            consoleInitialized = false;
+         }
+         else {
+             screensToSet[!gameScreen] = true;
 diff --git a/arm9/source/gameboy.cpp b/arm9/source/gameboy.cpp
-index 42a9d81..6d0252a 100644
+index 42a9d81..0135545 100644
 --- a/arm9/source/gameboy.cpp
 +++ b/arm9/source/gameboy.cpp
-@@ -150,7 +150,7 @@ void gameboyCheckInput() {
+@@ -2,6 +2,7 @@
+ #include <stdio.h>
+ #include "gbprinter.h"
+ #include "gameboy.h"
++#include "slotmenu.h"
+ #include "common.h"
+ #include "gbcpu.h"
+ #include "gbgfx.h"
+@@ -150,16 +151,13 @@ void gameboyCheckInput() {
      if (keyJustPressed(mapGbKey(KEY_FAST_FORWARD_TOGGLE)))
          fastForwardMode = !fastForwardMode;
  
 -    if (advanceFrame || keyJustPressed(mapGbKey(KEY_MENU) | mapGbKey(KEY_MENU_PAUSE))) {
+-        if (keyJustPressed(mapGbKey(KEY_MENU_PAUSE)) || singleScreenMode)
+-            pauseGameboy();
+-
 +    if (advanceFrame || menuComboJustPressed() || keyJustPressed(mapGbKey(KEY_MENU) | mapGbKey(KEY_MENU_PAUSE))) {
-         if (keyJustPressed(mapGbKey(KEY_MENU_PAUSE)) || singleScreenMode)
-             pauseGameboy();
+         advanceFrame = 0;
+-        forceReleaseKey(0xffff);
+         fastForwardKey = false;
+         fastForwardMode = false;
++        slotMenuOpen();
++        forceReleaseKey(0xffff);
+         buttonsPressed = 0xff;
+-        displayMenu();
+     }
  
+     if (keyJustPressed(mapGbKey(KEY_SCALE))) {
+diff --git a/arm9/source/gbgfx.cpp b/arm9/source/gbgfx.cpp
+index 8c89ffa..8675a61 100644
+--- a/arm9/source/gbgfx.cpp
++++ b/arm9/source/gbgfx.cpp
+@@ -9,6 +9,7 @@
+ #include <math.h>
+ #include "gbs.h"
+ #include "gbgfx.h"
++#include "slotmenu.h"
+ #include "mmu.h"
+ #include "gbcpu.h"
+ #include "main.h"
+@@ -426,7 +427,8 @@ void hblankHandler()
+ // Triggered on line 235, middle of vblank
+ void vcountHandler() {
+     // These vram banks may have been allocated to arm7 for scaling stuff.
+-    vramSetBankC(VRAM_C_SUB_BG);
++    if (!slotMenuCapturing)
++        vramSetBankC(VRAM_C_SUB_BG);
+     if (sharedData->scalingOn)
+         vramSetBankD(VRAM_D_LCD);
+ 
+@@ -464,7 +466,7 @@ void vblankHandler()
+     dsFrameCounter++;
+ 
+     memset(lineCompleted, 0, sizeof(lineCompleted));
+-    if (scaleFilter == 1) {
++    if (sharedData->scalingOn && scaleFilter == 1) {
+         if (filterFlip) {
+             REG_BG2X_SUB = SCALE_BGX - (1<<5);
+             REG_BG2Y_SUB = SCALE_BGY - (1<<5);
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..19feb9f 100644
+index b324137..2234391 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
-@@ -101,23 +101,12 @@ struct KeyConfig {
+@@ -25,12 +25,19 @@
+ #include "filechooser.h"
+ 
+ #define FAT_CACHE_SIZE 16
++#define PATH_ROOM 320
++#define AUTOMATIC_STATE -1
++
++extern "C" {
++#include "request.h"
++#include "store.h"
++}
+ 
+ FILE* romFile=NULL;
+ FILE* saveFile=NULL;
+-char filename[100];
+-char savename[100];
+-char basename[100];
++char filename[PATH_ROOM];
++char savename[PATH_ROOM];
++char basename[PATH_ROOM];
+ char romTitle[20];
+ 
+ char* romPath = NULL;
+@@ -101,23 +108,12 @@ struct KeyConfig {
  KeyConfig defaultKeyConfig = {
      "Main",
      {KEY_GB_A,KEY_GB_B,KEY_GB_SELECT,KEY_GB_START,KEY_GB_RIGHT,KEY_GB_LEFT,KEY_GB_UP,KEY_GB_DOWN,
@@ -90,7 +275,7 @@ index b324137..19feb9f 100644
  void loadKeyConfig() {
      KeyConfig* keyConfig = &keyConfigs[selectedKeyConfig];
      for (int i=0; i<NUM_GB_KEYS; i++)
-@@ -125,10 +114,6 @@ void loadKeyConfig() {
+@@ -125,10 +121,6 @@ void loadKeyConfig() {
      for (int i=0; i<NUM_DS_KEYS; i++) {
          keys[keyConfig->gbKeys[i]] |= BIT(i);
      }
@@ -101,7 +286,7 @@ index b324137..19feb9f 100644
  }
  
  void controlsParseConfig(const char* line2) {
-@@ -192,7 +177,6 @@ void controlsPrintConfig(FILE* file) {
+@@ -192,7 +184,6 @@ void controlsPrintConfig(FILE* file) {
  }
  
  int keyConfigChooser_option;
@@ -109,7 +294,7 @@ index b324137..19feb9f 100644
  
  void redrawKeyConfigChooser() {
      int& option = keyConfigChooser_option;
-@@ -223,8 +207,6 @@ void redrawKeyConfigChooser() {
+@@ -223,8 +214,6 @@ void redrawKeyConfigChooser() {
      if (selectedKeyConfig != 0) /* can't erase the default */ {
          iprintf("\n\nPress Y to delete this config.");
      }
@@ -118,7 +303,7 @@ index b324137..19feb9f 100644
  }
  
  void updateKeyConfigChooser() {
-@@ -234,16 +216,8 @@ void updateKeyConfigChooser() {
+@@ -234,16 +223,8 @@ void updateKeyConfigChooser() {
      KeyConfig* config = &keyConfigs[selectedKeyConfig];
  
      if (keyJustPressed(KEY_B)) {
@@ -137,7 +322,25 @@ index b324137..19feb9f 100644
      }
      else if (keyJustPressed(KEY_X)) {
          keyConfigs.push_back(KeyConfig(*config));
-@@ -823,8 +797,29 @@ bool keyJustPressed(int key) {
+@@ -416,7 +397,7 @@ void writeConfigFile() {
+     controlsPrintConfig(file);
+     fclose(file);
+ 
+-    char nameBuf[100];
++    char nameBuf[PATH_ROOM+8];
+     siprintf(nameBuf, "%s.cht", basename);
+     saveCheats(nameBuf);
+ }
+@@ -573,7 +554,7 @@ int loadRom(char* f)
+         suspendStateExists = checkStateExists(-1);
+ 
+         // Load cheats
+-        char nameBuf[100];
++        char nameBuf[PATH_ROOM+8];
+         siprintf(nameBuf, "%s.cht", basename);
+         loadCheats(nameBuf);
+ 
+@@ -823,8 +804,42 @@ bool keyJustPressed(int key) {
  }
  
  int readKeysLastFrameCounter=0;
@@ -154,10 +357,23 @@ index b324137..19feb9f 100644
 +    return (keysPressed & menuKeys) == menuKeys && (lastKeysPressed & menuKeys) != menuKeys;
 +}
 +
++static void saveAutomaticState() {
++    static state_extra_t extra;
++    settings_t settings;
++    settings_read("fat:", &settings);
++    bool color = strstr(basename, "/GBC/") != NULL;
++    if (probingForBorder || !settings.save_on_eject[color ? SYSTEM_GBC : SYSTEM_GB])
++        return;
++    if (!saveState(AUTOMATIC_STATE, &extra))
++        request_put("fat:", REQUEST_STATE_FAILED);
++}
++
 +void returnToLauncher() {
 +    muteSND();
-+    if (!gbsMode)
++    if (!gbsMode) {
 +        saveGame();
++        saveAutomaticState();
++    }
 +    exit(0);
 +}
 +
@@ -167,3 +383,334 @@ index b324137..19feb9f 100644
  
      lastKeysPressed = keysPressed;
      keysPressed = keysHeld();
+@@ -901,21 +916,33 @@ struct StateStruct {
+     //   u8[20*18] sgbMap;
+ };
+ 
+-void saveState(int stateNum) {
++static void stateName(char* out, int stateNum) {
++    if (stateNum == AUTOMATIC_STATE)
++        siprintf(out, "%s.yss", basename);
++    else
++        siprintf(out, "%s.ys%d", basename, stateNum);
++}
++
++static int statePartsSize() {
++    return sizeof(int) + sizeof(bgPaletteData) + sizeof(sprPaletteData) + sizeof(vram) + sizeof(wram) + 0x200 + 0x2000*numRamBanks;
++}
++
++bool readStateExtra(int stateNum, state_extra_t* extra) {
++    char statename[PATH_ROOM+8];
++    stateName(statename, stateNum);
++    return state_extra_read(statename, extra);
++}
++
++bool saveState(int stateNum, const state_extra_t* extra) {
+     FILE* outFile;
+     StateStruct state;
+-    char statename[100];
+-
+-    if (stateNum == -1)
+-        siprintf(statename, "%s.yss", basename);
+-    else
+-        siprintf(statename, "%s.ys%d", basename, stateNum);
+-    outFile = fopen(statename, "w");
++    char statename[PATH_ROOM+8];
+ 
+-    if (outFile == 0) {
+-        printMenuMessage("Error opening file for writing.");
+-        return;
+-    }
++    memset(&state, 0, sizeof(StateStruct));
++    stateName(statename, stateNum);
++    outFile = state_begin(statename);
++    if (outFile == 0)
++        return false;
+ 
+     state.regs = gbRegs;
+     state.halt = halt;
+@@ -964,32 +991,33 @@ void saveState(int stateNum) {
+         fwrite(sgbMap, 1, sizeof(sgbMap), outFile);
+     }
+ 
+-    fclose(outFile);
++    return state_finish(outFile, statename, extra);
+ }
+ 
+ int loadState(int stateNum) {
+     FILE *inFile;
+     StateStruct state;
+-    char statename[100];
+-    int version;
++    char statename[PATH_ROOM+8];
++    int version = 0;
+ 
+     memset(&state, 0, sizeof(StateStruct));
+ 
+-    if (stateNum == -1)
+-        siprintf(statename, "%s.yss", basename);
+-    else
+-        siprintf(statename, "%s.ys%d", basename, stateNum);
++    stateName(statename, stateNum);
+     inFile = fopen(statename, "r");
+ 
+-    if (inFile == 0) {
+-        printMenuMessage("State doesn't exist.");
++    if (inFile == 0)
+         return 1;
+-    }
+ 
++    fseek(inFile, 0, SEEK_END);
++    int size = ftell(inFile);
++    fseek(inFile, 0, SEEK_SET);
+     fread(&version, sizeof(int), 1, inFile);
+ 
+-    if (version == 0 || version > STATE_VERSION) {
+-        printMenuMessage("State is from an incompatible version.");
++    int neededSize = statePartsSize();
++    if (version == STATE_VERSION)
++        neededSize += sizeof(StateStruct) + 1;
++    if (version <= 0 || version > STATE_VERSION || size < neededSize) {
++        fclose(inFile);
+         return 1;
+     }
+ 
+@@ -1086,26 +1114,21 @@ int loadState(int stateNum) {
+ }
+ 
+ void deleteState(int stateNum) {
+-    if (!checkStateExists(stateNum))
+-        return;
+-
+-    char statename[100];
+-
+-    if (stateNum == -1)
+-        siprintf(statename, "%s.yss", basename);
+-    else
+-        siprintf(statename, "%s.ys%d", basename, stateNum);
++    char statename[PATH_ROOM+8];
++    stateName(statename, stateNum);
+     unlink(statename);
+ }
+ 
+-bool checkStateExists(int stateNum) {
+-    char statename[256];
++void setAsideState(int stateNum) {
++    char statename[PATH_ROOM+8];
++    stateName(statename, stateNum);
++    state_set_aside(statename);
++}
+ 
+-    if (stateNum == -1)
+-        siprintf(statename, "%s.yss", basename);
+-    else
+-        siprintf(statename, "%s.ys%d", basename, stateNum);
+-    return access(statename, R_OK) == 0;
++bool checkStateExists(int stateNum) {
++    char statename[PATH_ROOM+8];
++    stateName(statename, stateNum);
++    return state_exists(statename);
+     /*
+     file = fopen(statename, "r");
+ 
+diff --git a/arm9/source/main.cpp b/arm9/source/main.cpp
+index 5c8bbbb..2a22ee2 100644
+--- a/arm9/source/main.cpp
++++ b/arm9/source/main.cpp
+@@ -140,7 +140,9 @@ void initializeGameboy() {
+     initSND();
+ 
+     if (!gbsMode && !probingForBorder && suspendStateExists) {
+-        loadState(-1);
++        if (loadState(-1) != 0)
++            setAsideState(-1);
++        suspendStateExists = false;
+     }
+ 
+     if (gbsMode)
+diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
+new file mode 100644
+index 0000000..f9e82b9
+--- /dev/null
++++ b/arm9/source/slotmenu.cpp
+@@ -0,0 +1,180 @@
++#include <nds.h>
++#include <stdio.h>
++#include <time.h>
++#include "console.h"
++#include "gameboy.h"
++#include "gbgfx.h"
++#include "gbsnd.h"
++#include "inputhelper.h"
++#include "slotmenu.h"
++#include "gbs.h"
++
++extern "C" {
++#include "menu.h"
++#include "statefile.h"
++#include "store.h"
++}
++
++#include "menu_small_bin.h"
++#include "menu_tiny_bin.h"
++#include "menu_wood_bin.h"
++
++#define SCREEN_BLACK 0x8010
++#define SCREEN_DIMMED 0x8008
++#define ANY_KEY 0xfff
++
++extern int keysPressed;
++extern int lastKeysPressed;
++
++volatile bool slotMenuCapturing = false;
++
++static canvas_t canvas = { (uint16_t*)0x06200000, SCREEN_W, SCREEN_H };
++static font_t tinyFont, smallFont;
++static menu_skin_t skin = { &tinyFont, &smallFont, menu_wood_bin };
++static state_extra_t extras[MENU_SLOTS];
++static state_extra_t current;
++
++static void shrinkCapture(const u16* from, u16* to) {
++    for (int y=0; y<MENU_PICTURE_H; y++) {
++        for (int x=0; x<MENU_PICTURE_W; x++) {
++            const u16* corner = from + (24+y*3)*256 + 32+x*3;
++            int r=0, g=0, b=0;
++            for (int i=0; i<9; i++) {
++                u16 pixel = corner[i/3*256 + i%3];
++                r += pixel & 31;
++                g += pixel>>5 & 31;
++                b += pixel>>10 & 31;
++            }
++            to[y*MENU_PICTURE_W+x] = OPAQUE | r/9 | g/9<<5 | b/9<<10;
++        }
++    }
++}
++
++static void takePicture() {
++    slotMenuCapturing = true;
++    swiWaitForVBlank();
++    vramSetBankC(VRAM_C_LCD);
++    REG_DISPCAPCNT = DCAP_ENABLE | DCAP_BANK(DCAP_BANK_VRAM_C) | DCAP_SIZE(DCAP_SIZE_256x192);
++    swiWaitForVBlank();
++    for (int i=0; i<2 && (REG_DISPCAPCNT & DCAP_ENABLE); i++)
++        swiWaitForVBlank();
++    shrinkCapture(VRAM_C, current.picture);
++    vramSetBankC(VRAM_C_SUB_BG);
++    slotMenuCapturing = false;
++}
++
++static void showCanvas() {
++    videoSetModeSub(MODE_5_2D | DISPLAY_BG3_ACTIVE);
++    REG_BG3CNT_SUB = BG_BMP16_256x256 | BG_BMP_BASE(0) | BG_PRIORITY(0);
++    REG_BG3PA_SUB = 1<<8;
++    REG_BG3PB_SUB = 0;
++    REG_BG3PC_SUB = 0;
++    REG_BG3PD_SUB = 1<<8;
++    REG_BG3X_SUB = 0;
++    REG_BG3Y_SUB = 0;
++}
++
++static void readSlots(menu_t* menu) {
++    for (int i=0; i<MENU_SLOTS; i++) {
++        menu_slot_t* slot = &menu->slots[i];
++        slot->used = checkStateExists(i);
++        if (!slot->used || !readStateExtra(i, &extras[i]))
++            continue;
++        slot->dated = true;
++        slot->year = extras[i].year;
++        slot->month = extras[i].month;
++        slot->day = extras[i].day;
++        slot->hour = extras[i].hour;
++        slot->minute = extras[i].minute;
++        slot->picture = extras[i].picture;
++    }
++}
++
++static unsigned menuKeys(int keys) {
++    unsigned out = 0;
++    if (keys & KEY_A) out |= MENU_KEY_A;
++    if (keys & KEY_B) out |= MENU_KEY_B;
++    if (keys & KEY_UP) out |= MENU_KEY_UP;
++    if (keys & KEY_DOWN) out |= MENU_KEY_DOWN;
++    if (keys & KEY_LEFT) out |= MENU_KEY_LEFT;
++    if (keys & KEY_RIGHT) out |= MENU_KEY_RIGHT;
++    if (keys & ANY_KEY & ~(KEY_A|KEY_B|KEY_UP|KEY_DOWN|KEY_LEFT|KEY_RIGHT)) out |= MENU_KEY_OTHER;
++    return out;
++}
++
++static menu_action_t chooseAction(menu_t* menu) {
++    draw_menu(&canvas, &skin, menu, NULL);
++    REG_MASTER_BRIGHT_SUB = 0;
++    while (true) {
++        swiWaitForVBlank();
++        readKeys();
++        menu_t before = *menu;
++        menu_action_t action = menu_keys(menu, menuKeys(keysPressed), menuKeys(keysPressed & ~lastKeysPressed));
++        if (action == MENU_REDRAW)
++            draw_menu(&canvas, &skin, menu, &before);
++        else if (action != MENU_NOTHING)
++            return action;
++    }
++}
++
++static void showProblem(const char* title, const char* detail) {
++    draw_notice(&canvas, &skin, title, detail);
++    for (int i=0; i<120; i++) {
++        swiWaitForVBlank();
++        readKeys();
++    }
++}
++
++static void stampNow(state_extra_t* extra) {
++    time_t now = time(NULL);
++    struct tm* date = localtime(&now);
++    extra->year = date->tm_year % 100;
++    extra->month = date->tm_mon + 1;
++    extra->day = date->tm_mday;
++    extra->hour = date->tm_hour;
++    extra->minute = date->tm_min;
++}
++
++void slotMenuOpen() {
++    static menu_t menu;
++    static settings_t settings;
++
++    muteSND();
++    font_open(&tinyFont, menu_tiny_bin, menu_tiny_bin_size);
++    font_open(&smallFont, menu_small_bin, menu_small_bin_size);
++    REG_MASTER_BRIGHT_SUB = SCREEN_BLACK;
++    setMenuOn(true);
++    updateScreens(true);
++    swiWaitForVBlank();
++    takePicture();
++    showCanvas();
++    REG_MASTER_BRIGHT = SCREEN_DIMMED;
++
++    settings_read("fat:", &settings);
++    menu_open(&menu, !gbsMode, true, settings.confirm_load);
++    if (menu.states)
++        readSlots(&menu);
++    menu_action_t action = chooseAction(&menu);
++    if (action == MENU_SAVE) {
++        draw_notice(&canvas, &skin, "SAVING", "Do not turn the console off.");
++        stampNow(&current);
++        if (!saveState(menu.slot, &current))
++            showProblem("CAN'T WRITE TO SD CARD", "The state was not saved.");
++    }
++    else if (action == MENU_LOAD) {
++        if (loadState(menu.slot) != 0)
++            showProblem("CAN'T LOAD STATE", "This state cannot be used.");
++    }
++    else if (action == MENU_RESET)
++        resetGameboy();
++    else if (action == MENU_QUIT)
++        returnToLauncher();
++
++    REG_MASTER_BRIGHT_SUB = SCREEN_BLACK;
++    REG_MASTER_BRIGHT = 0;
++    setMenuOn(false);
++    dropConsole();
++    updateScreens(true);
++    REG_MASTER_BRIGHT_SUB = 0;
++    unmuteSND();
++}
