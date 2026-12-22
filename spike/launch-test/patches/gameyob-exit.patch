@@ -23,14 +23,15 @@ index 0dd7e31..98e516a 100644
  
  ASFLAGS	:=	$(ARCH) -march=armv5te -mtune=arm946e-s $(CFLAGS)
 diff --git a/arm9/include/inputhelper.h b/arm9/include/inputhelper.h
-index 0d3c1bf..3d63143 100644
+index 0d3c1bf..8b67679 100644
 --- a/arm9/include/inputhelper.h
 +++ b/arm9/include/inputhelper.h
-@@ -64,6 +64,7 @@ bool readConfigFile();
+@@ -64,6 +64,8 @@ bool readConfigFile();
  void writeConfigFile();
  
  void readKeys();
 +void returnToLauncher();
++bool menuComboJustPressed();
  bool keyPressed(int key);
  bool keyPressedAutoRepeat(int key);
  bool keyJustPressed(int key);
@@ -47,11 +48,33 @@ index 1a766d8..4491655 100644
  }
  
  void nifiEnableFunc(int value) {
+diff --git a/arm9/source/gameboy.cpp b/arm9/source/gameboy.cpp
+index 42a9d81..6d0252a 100644
+--- a/arm9/source/gameboy.cpp
++++ b/arm9/source/gameboy.cpp
+@@ -150,7 +150,7 @@ void gameboyCheckInput() {
+     if (keyJustPressed(mapGbKey(KEY_FAST_FORWARD_TOGGLE)))
+         fastForwardMode = !fastForwardMode;
+ 
+-    if (advanceFrame || keyJustPressed(mapGbKey(KEY_MENU) | mapGbKey(KEY_MENU_PAUSE))) {
++    if (advanceFrame || menuComboJustPressed() || keyJustPressed(mapGbKey(KEY_MENU) | mapGbKey(KEY_MENU_PAUSE))) {
+         if (keyJustPressed(mapGbKey(KEY_MENU_PAUSE)) || singleScreenMode)
+             pauseGameboy();
+ 
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..d29538a 100644
+index b324137..e76f7f1 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
-@@ -823,8 +823,24 @@ bool keyJustPressed(int key) {
+@@ -101,7 +101,7 @@ struct KeyConfig {
+ KeyConfig defaultKeyConfig = {
+     "Main",
+     {KEY_GB_A,KEY_GB_B,KEY_GB_SELECT,KEY_GB_START,KEY_GB_RIGHT,KEY_GB_LEFT,KEY_GB_UP,KEY_GB_DOWN,
+-        KEY_MENU,KEY_FAST_FORWARD,KEY_SAVE,KEY_SCALE,KEY_MENU}
++        KEY_NONE,KEY_FAST_FORWARD,KEY_SAVE,KEY_SCALE,KEY_MENU}
+ };
+ 
+ std::vector<KeyConfig> keyConfigs;
+@@ -823,8 +823,29 @@ bool keyJustPressed(int key) {
  }
  
  int readKeysLastFrameCounter=0;
@@ -61,6 +84,11 @@ index b324137..d29538a 100644
 +    launcherExitFrames = (keysHeld() & exitKeys) == exitKeys ? launcherExitFrames+1 : 0;
 +    if (launcherExitFrames >= 30)
 +        returnToLauncher();
++}
++
++bool menuComboJustPressed() {
++    const int menuKeys = KEY_L | KEY_R | KEY_START;
++    return (keysPressed & menuKeys) == menuKeys && (lastKeysPressed & menuKeys) != menuKeys;
 +}
 +
 +void returnToLauncher() {
