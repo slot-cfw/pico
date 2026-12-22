@@ -222,6 +222,12 @@ static void play(const game_t *game, bool quietly)
         .launcher = LAUNCHER,
         .menu = game->system == SYSTEM_NDS,
     };
+    if (request.menu)
+    {
+        draw_loading(video_canvas(false), &theme, game);
+        video_show(false, true);
+        request.loading = video_canvas(false)->pixels;
+    }
     const char *problem = launch(&request);
     set_seated(game, false);
     run_motion(MOTION_EJECT, game->system);

@@ -7,6 +7,7 @@
 
 #include "handoff.h"
 #include "launch.h"
+#include "menu.h"
 #include "picoLoader7.h"
 
 #define LOADER9_PATH "fat:/_pico/picoLoader9.bin"
@@ -16,6 +17,8 @@
 #define LOADER9_VRAM ((u16 *)0x06800000)
 #define LOADER7_VRAM ((u16 *)0x06840000)
 #define LOADER_MAX (128 * 1024)
+#define LOADING_BAR_AT 0x06838000
+#define LOADING_BAR_MAGIC 0x5241424c
 
 static u16 *read_file(const char *path, size_t *size)
 {
@@ -52,6 +55,25 @@ static void allow_execution_everywhere(void)
     asm volatile("mcr p15, 0, %0, c5, c0, 3" : : "r"(permissions));
 }
 
+static void show_loading(const uint16_t *pixels)
+{
+    vu32 *bar = (vu32 *)LOADING_BAR_AT;
+    vramSetBankB(VRAM_B_LCD);
+    copy_to_vram(VRAM_B, pixels, SCREEN_W * SCREEN_H * 2);
+    for (int i = 0; i < 16; i++)
+        bar[i] = 0;
+    bar[1] = MENU_BAR_X;
+    bar[2] = MENU_BAR_Y;
+    bar[3] = MENU_BAR_W;
+    bar[4] = MENU_BAR_H;
+    bar[0] = LOADING_BAR_MAGIC;
+    swiWaitForVBlank();
+    BG_PALETTE_SUB[0] = 0;
+    REG_DISPCNT_SUB = 1 << 16;
+    lcdMainOnBottom();
+    REG_DISPCNT = 2 << 16 | 1 << 18;
+}
+
 const char *launch(const launch_t *request)
 {
     static pload_params_t params;
@@ -86,15 +108,23 @@ const char *launch(const launch_t *request)
         swiWaitForVBlank();
     fifoGetValue32(HANDOFF_FIFO);
 
-    setBrightness(3, -16);
+    if (request->loading)
+        show_loading(request->loading);
+    else
+        setBrightness(3, -16);
     REG_IME = 0;
     for (int i = 0; i < 4; i++)
         DMA_CR(i) = 0;
-    REG_DISPCNT = 0;
-    REG_DISPCNT_SUB = 0;
+    if (!request->loading)
+    {
+        REG_DISPCNT = 0;
+        REG_DISPCNT_SUB = 0;
+    }
 
     vramSetBankA(VRAM_A_LCD);
     vramSetBankB(VRAM_B_LCD);
+    if (!request->loading)
+        *(vu32 *)LOADING_BAR_AT = 0;
     vramSetBankC(VRAM_C_LCD);
     vramSetBankD(VRAM_D_LCD);
     copy_to_vram(LOADER9_VRAM, loader9, size9);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef struct
 {
@@ -8,6 +9,7 @@ typedef struct
     const char *argument;
     const char *launcher;
     bool menu;
+    const uint16_t *loading;
 } launch_t;
 
 const char *launch(const launch_t *request);

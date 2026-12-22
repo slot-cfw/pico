@@ -1,3 +1,4 @@
+#include "menu.h"
 #include "strip.h"
 #include "motion.h"
 #include "shelf.h"
@@ -79,8 +80,30 @@ static void a_strip_comes_back_from_the_card(void)
     remove_tree(root);
 }
 
+static void loading_shows_an_empty_bar_and_the_seated_cart(void)
+{
+    static uint16_t shown[SCREEN_W * SCREEN_H], strip[STRIP_PIXELS];
+    canvas_t screen = { shown, SCREEN_W, SCREEN_H };
+    theme_t theme = skin_open();
+    game_t game = { .system = SYSTEM_NDS, .title = "Game", .path = "Games/NDS/Game.nds" };
+    draw_strip(strip, &theme, &game);
+    draw_loading(&screen, &theme, &game);
+    CHECK(memcmp(shown + BAND_Y * SCREEN_W, strip, sizeof(strip)) == 0);
+    int middle = MENU_BAR_Y + MENU_BAR_H / 2;
+    CHECK(shown[middle * SCREEN_W + MENU_BAR_X - 2] == shown[middle * SCREEN_W + MENU_BAR_X + MENU_BAR_W + 1]);
+    CHECK(shown[middle * SCREEN_W + MENU_BAR_X - 2] != shown[middle * SCREEN_W + MENU_BAR_X - 1]);
+    for (int x = MENU_BAR_X; x < MENU_BAR_X + MENU_BAR_W; x++)
+        CHECK((shown[middle * SCREEN_W + x] & 0x7fff) != 0x7fff);
+    bool written = false;
+    for (int i = 60 * SCREEN_W; i < MENU_BAR_Y * SCREEN_W - SCREEN_W * 4; i++)
+        written |= (shown[i] & 0x7fff) == 0x7fff;
+    CHECK(written);
+    skin_close();
+}
+
 int main(void)
 {
+    loading_shows_an_empty_bar_and_the_seated_cart();
     the_strip_is_the_end_of_the_insertion();
     bottom_screens_end_in_the_empty_slot();
     a_strip_comes_back_from_the_card();

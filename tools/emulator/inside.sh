@@ -69,6 +69,7 @@ shoot start
 for step in "$@"; do
     case $step in
         wait:*) sleep "${step#wait:}" ;;
+        burst:*) for i in $(seq "${step#burst:}"); do shoot burst; sleep 0.1; done ;;
         down:*) xdotool keydown "$(name "${step#down:}")" ;;
         up:*) xdotool keyup "$(name "${step#up:}")" ;;
         tap)

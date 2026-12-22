@@ -38,4 +38,5 @@ void draw_strip(uint16_t *pixels, const theme_t *theme, const game_t *game);
 void draw_carousel_top(canvas_t *canvas, const theme_t *theme, const carousel_t *carousel, const status_t *status);
 void draw_carousel_bottom(canvas_t *canvas, const theme_t *theme, const carousel_t *carousel, const status_t *status);
 void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *settings, int row);
+void draw_loading(canvas_t *canvas, const theme_t *theme, const game_t *game);
 void draw_message(canvas_t *canvas, const theme_t *theme, const char *title, const char *body, const char *left, const char *right);

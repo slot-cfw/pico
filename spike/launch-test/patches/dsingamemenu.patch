@@ -58,8 +58,207 @@ index cfd18f4..84b417a 100644
      // DSInGameMenu: the arm7 part of the save states follows the DLDI driver.
      u32 arm7Offset = dldiOffset + align32(driverSize);
      u32 residentSize = arm7Offset + (saveStates ? saveStates_getArm7PartSize() : 0);
+diff --git a/source/arm9/source/loadingBar.cpp b/source/arm9/source/loadingBar.cpp
+new file mode 100644
+index 0000000..68f6552
+--- /dev/null
++++ b/source/arm9/source/loadingBar.cpp
+@@ -0,0 +1,98 @@
++#include "loadingBar.h"
++
++#define BAR             ((vu32*)0x06838000)
++#define BAR_CODE        0x01007E00
++#define BAR_MAGIC       0x5241424C
++#define BAR_WIDTH       BAR[3]
++#define BAR_LIMIT       BAR[6]
++#define BAR_LAST_LINE   BAR[7]
++#define BAR_LOOP        BAR[8]
++#define LOADER_ADDRESS  0x06800000
++#define VRAM_B          0x06820000
++#define VRAM_E          0x06880000
++
++extern "C" const u32 loadingBar_start[];
++extern "C" const u32 loadingBar_end[];
++
++static u32 sOpen;
++
++static void setLimit(u32 percent)
++{
++    BAR_LIMIT = (BAR_WIDTH * percent << 8) / 100;
++}
++
++void loadingBar_open(bool allowed)
++{
++    sOpen = allowed && BAR[0] == BAR_MAGIC;
++    if (!sOpen)
++        return;
++    auto to = (vu32*)BAR_CODE;
++    for (const u32* from = loadingBar_start; from < loadingBar_end; from++)
++        *to++ = *from;
++    setLimit(45);
++}
++
++void loadingBar_close()
++{
++    sOpen = false;
++}
++
++bool loadingBar_isOpen()
++{
++    return sOpen;
++}
++
++void loadingBar_step()
++{
++    if (!sOpen)
++        return;
++    BAR_LAST_LINE = 263;
++    ((void (*)())(BAR_CODE + 4))();
++}
++
++static int findWaitLoop(const u16* code, u32 count, u32& resumeAt)
++{
++    for (u32 i = 0; i + 9 <= count; i += 2)
++    {
++        if (code[i] == 0x2180 && code[i + 1] == 0x2282 && (code[i + 2] & 0xFF00) == 0x4800 && code[i + 3] == 0x0049 &&
++            code[i + 4] == 0x04D2 && code[i + 5] == 0x6803 && code[i + 6] == 0x420B && code[i + 7] == 0xD1FC)
++        {
++            resumeAt = i + 5;
++            return i;
++        }
++        if ((code[i] & 0xFF00) == 0x4B00 && code[i + 1] == 0x681B && code[i + 2] == 0x05DB && code[i + 3] == 0xD4FB &&
++            code[i + 4] == 0x2382 && code[i + 5] == 0x04DB && code[i + 6] == 0x681B && code[i + 7] == 0x2B13 &&
++            code[i + 8] == 0xD8F6)
++        {
++            resumeAt = i + 4;
++            return i;
++        }
++    }
++    return -1;
++}
++
++static int findScreenClear(const u32* data, u32 count)
++{
++    for (u32 i = 0; i + 3 <= count; i++)
++    {
++        if (data[i] == 0x04000241 && data[i + 1] == VRAM_B && data[i + 2] == 0x04000244)
++            return i + 1;
++    }
++    return -1;
++}
++
++void loadingBar_keepInLoader(u32* loader9, u32 size)
++{
++    if (!sOpen)
++        return;
++    u32 resumeAt = 0;
++    int loop = findWaitLoop((const u16*)loader9, size / 2, resumeAt);
++    int clear = findScreenClear(loader9, size / 4);
++    if (loop < 0 || clear < 0)
++        return;
++    loader9[clear] = VRAM_E;
++    loader9[loop / 2] = 0x47184B00;
++    loader9[loop / 2 + 1] = BAR_CODE;
++    BAR_LOOP = LOADER_ADDRESS + resumeAt * 2 + 1;
++    setLimit(97);
++}
+diff --git a/source/arm9/source/loadingBar.h b/source/arm9/source/loadingBar.h
+new file mode 100644
+index 0000000..fc6bf65
+--- /dev/null
++++ b/source/arm9/source/loadingBar.h
+@@ -0,0 +1,9 @@
++#pragma once
++
++#include <nds/ndstypes.h>
++
++void loadingBar_open(bool allowed);
++void loadingBar_close();
++bool loadingBar_isOpen();
++void loadingBar_step();
++void loadingBar_keepInLoader(u32* loader9, u32 size);
+diff --git a/source/arm9/source/loadingBar.s b/source/arm9/source/loadingBar.s
+new file mode 100644
+index 0000000..010a4ff
+--- /dev/null
++++ b/source/arm9/source/loadingBar.s
+@@ -0,0 +1,74 @@
++.syntax unified
++.arm
++.section .rodata, "a"
++.balign 4
++
++.global loadingBar_start
++loadingBar_start:
++    b wait
++
++step:
++    ldr r12, =0x06838000
++    ldr r0, =0x04000006
++    ldrh r0, [r0]
++    ldr r1, [r12, #28]
++    str r0, [r12, #28]
++    cmp r0, r1
++    bxhs lr
++    ldr r2, [r12, #20]
++    ldr r3, [r12, #24]
++    subs r1, r3, r2
++    bxle lr
++    push {r4-r7}
++    add r2, r2, r1, asr #6
++    str r2, [r12, #20]
++    mov r2, r2, lsr #8
++    ldr r3, [r12, #36]
++    ldr r4, [r12, #4]
++    ldr r5, [r12, #8]
++    ldr r6, [r12, #16]
++    mov r7, #0xFF
++    orr r7, r7, r7, lsl #8
++column:
++    cmp r3, r2
++    bhs drawn
++    add r0, r5, r5
++    add r1, r4, r3
++    add r0, r1, r0, lsl #7
++    mov r0, r0, lsl #1
++    add r0, r0, #0x06800000
++    add r0, r0, #0x00020000
++    mov r1, r6
++row:
++    strh r7, [r0]
++    add r0, r0, #512
++    subs r1, r1, #1
++    bgt row
++    add r3, r3, #1
++    b column
++drawn:
++    str r3, [r12, #36]
++    pop {r4-r7}
++    bx lr
++
++wait:
++    push {r4, lr}
++again:
++    ldr r4, =0x04000184
++    ldr r0, [r4]
++    tst r0, #0x100
++    beq arrived
++    bl step
++    b again
++arrived:
++    pop {r4, lr}
++    ldr r3, =0x06838000
++    ldr r3, [r3, #32]
++    ldr r0, =0x04000184
++    mov r1, #0x100
++    mov r2, #0x04100000
++    bx r3
++    .pool
++
++.global loadingBar_end
++loadingBar_end:
 diff --git a/source/arm9/source/main.cpp b/source/arm9/source/main.cpp
-index e242654..12d11f1 100644
+index e242654..b1ecfca 100644
 --- a/source/arm9/source/main.cpp
 +++ b/source/arm9/source/main.cpp
 @@ -1,13 +1,9 @@
@@ -77,7 +276,12 @@ index e242654..12d11f1 100644
  
  #include <nds/ndstypes.h>
  #include <string.h>
-@@ -20,9 +16,6 @@
+@@ -16,13 +12,11 @@
+ #include "../../include/picoLoader7.h"
+ #include "installer_bin.h"
+ #include "statusScreen.h"
++#include "loadingBar.h"
+ 
  #define REG_EXMEMCNT            (*(vu16*)0x04000204)
  #define EXMEMCNT_CARD_ARM7      (1 << 11)
  
@@ -87,7 +291,7 @@ index e242654..12d11f1 100644
  #define RESULT_FRAMES_PROBLEM   180
  
  /// @brief Copies the real Pico Loader to VRAM and boots it, together with the arm7 (handoff.s).
-@@ -48,6 +41,11 @@ static bool prepareInstaller(const parasite_mailbox_t* box, const pload_header7_
+@@ -48,6 +42,11 @@ static bool prepareInstaller(const parasite_mailbox_t* box, const pload_header7_
      return true;
  }
  
@@ -99,11 +303,14 @@ index e242654..12d11f1 100644
  extern "C" void loaderMain()
  {
      // DSInGameMenu: the launcher may still have been running from main memory until it jumped here (see the arm7
-@@ -63,12 +61,12 @@ extern "C" void loaderMain()
+@@ -62,15 +61,20 @@ extern "C" void loaderMain()
+     box->consoleDsiMode = (*(vu16*)0x04004000 & 3) == 1;
      parasite_sendSync(PARASITE_SYNC_CARD_TO_ARM7);
  
-     if (!box->passThrough)
+-    if (!box->passThrough)
 -        statusScreen_show();
++    loadingBar_open(!box->passThrough);
++    if (!box->passThrough && !loadingBar_isOpen())
 +        statusScreen_blank();
      // An error stops the arm7 part before it is prepared. The error then stays on the status screen, also for the boot
      // file, since the game cannot start.
@@ -111,10 +318,16 @@ index e242654..12d11f1 100644
      {
 -        if (box->error != PARASITE_ERROR_NONE)
 +        if (isProblem(box->error))
++        {
++            loadingBar_close();
              statusScreen_show();
++        }
          statusScreen_update(box);
++        loadingBar_step();
      }
-@@ -91,21 +89,20 @@ extern "C" void loaderMain()
+ 
+     auto realHeader = (pload_header7_t*)box->realLoader7;
+@@ -91,23 +95,25 @@ extern "C" void loaderMain()
              (const pload_cheats_t*)box->launcherCheats;
      }
  
@@ -134,6 +347,7 @@ index e242654..12d11f1 100644
 -        u32 frames = problem ? RESULT_FRAMES_PROBLEM : RESULT_FRAMES;
 -        for (u32 remaining = frames; remaining != 0;)
 -        {
++        loadingBar_close();
 +        statusScreen_show();
 +        for (u32 remaining = RESULT_FRAMES_PROBLEM; remaining != 0; remaining--)
              statusScreen_update(box);
@@ -146,7 +360,11 @@ index e242654..12d11f1 100644
 -        }
      }
  
++    if (box->installCheatMenu)
++        loadingBar_keepInLoader((u32*)box->realLoader9, box->realLoader9Size);
      parasite_sendSync(PARASITE_SYNC_ARM9_DECIDED);
+     parasite_waitSync(PARASITE_SYNC_ARM7_IN_WRAM);
+     bootRealLoader(box->realLoader9, (box->realLoader9Size + 1) & ~1, box->realLoader7,
 diff --git a/source/arm9/source/statusScreen.cpp b/source/arm9/source/statusScreen.cpp
 index 4e4c5d6..fa0f895 100644
 --- a/source/arm9/source/statusScreen.cpp
@@ -262,6 +480,29 @@ index c1ae43c..0c4ae29 100644
  
  /// @brief Returns whether \p keys is a combination that can be pressed: at least one supported button, and neither
  ///        Up and Down nor Left and Right together, since the D-pad cannot press opposite directions at once.
+diff --git a/source/installer/installer.cpp b/source/installer/installer.cpp
+index b0f6ef5..81740f3 100644
+--- a/source/installer/installer.cpp
++++ b/source/installer/installer.cpp
+@@ -116,8 +116,18 @@ static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
+     return nullptr;
+ }
+ 
++static void clearLoadingScreen()
++{
++    auto bank = (vu8*)0x04000241;
++    *bank = 0x80;
++    for (auto at = (vu32*)0x06820000; at < (vu32*)0x06840000; at++)
++        *at = 0;
++    *bank = 0;
++}
++
+ extern "C" void installer_run()
+ {
++    clearLoadingScreen();
+     auto& header = installer_header;
+     header.status = PARASITE_INSTALLER_STATUS_INVALID_SDK_DATA;
+     auto rom = (const nds_header_ntr_t*)0x02FFFE00;
 diff --git a/source/menu/cheatMenu.c b/source/menu/cheatMenu.c
 index dbc8395..5bb56bd 100644
 --- a/source/menu/cheatMenu.c

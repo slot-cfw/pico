@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "menu.h"
 #include "motion.h"
 
 #define WHITE COLOR(0xff, 0xff, 0xff)
@@ -12,6 +13,7 @@
 #define SPACE 1
 #define TITLE_LINES 4
 #define MESSAGE_Y 52
+#define LOADING_Y 74
 
 static const char *const row_names[ROW_COUNT] = {
     [ROW_EJECT_GBC] = "SAVE ON EJECT GBC",
@@ -152,6 +154,19 @@ void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *set
         canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, i), value, row == i ? WHITE : FAINT, SPACE);
     }
     canvas_hints(canvas, theme->tiny, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);
+}
+
+void draw_loading(canvas_t *canvas, const theme_t *theme, const game_t *game)
+{
+    const char *title = "LOADING";
+    draw_table(canvas, theme);
+    canvas_shade(canvas);
+    draw_strip(canvas->pixels + BAND_Y * SCREEN_W, theme, game);
+    canvas_text_spaced(canvas, theme->small, (SCREEN_W - spaced_width(theme->small, title, SPACE)) / 2, LOADING_Y, title, WHITE, SPACE);
+    canvas_rect(canvas, MENU_BAR_X - 2, MENU_BAR_Y - 2, MENU_BAR_W + 4, 1, FAINT);
+    canvas_rect(canvas, MENU_BAR_X - 2, MENU_BAR_Y + MENU_BAR_H + 1, MENU_BAR_W + 4, 1, FAINT);
+    canvas_rect(canvas, MENU_BAR_X - 2, MENU_BAR_Y - 2, 1, MENU_BAR_H + 4, FAINT);
+    canvas_rect(canvas, MENU_BAR_X + MENU_BAR_W + 1, MENU_BAR_Y - 2, 1, MENU_BAR_H + 4, FAINT);
 }
 
 void draw_message(canvas_t *canvas, const theme_t *theme, const char *title, const char *body, const char *left, const char *right)
