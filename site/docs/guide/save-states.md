@@ -6,11 +6,23 @@ A save state is a snapshot of the whole game at one moment. It's separate from t
 
 | System | Save states |
 | --- | --- |
-| DS | Yes, for games running in DS mode |
+| DS | Experimental, and off until you [turn them on](#ds-save-states) |
 | GBA | Not yet |
 | GBC and GB | Yes |
 
-On a DSi or 3DS, games with DSi features run in DSi mode. Save State and Load State are left out of the menu for those.
+## DS save states
+
+DS states work, but they're still being tested. To turn them on:
+
+1. Press <kbd>START</kbd> on the shelf and open Experimental Settings.
+2. Set NDS States to On.
+3. Start a DS game. Its menu now has Save State and Load State.
+
+**A state only loads on the kind of console that made it.** One from a DS Lite won't load on a New 2DS XL, and the menu says so if you try. The game's own save isn't tied to a console.
+
+**Games in DSi mode can't have states.** On a DSi or 3DS, that's any game with DSi features. Save State and Load State stay out of the menu for those.
+
+Turning the setting off hides the rows again but keeps the states you've made.
 
 ## Saving and loading
 

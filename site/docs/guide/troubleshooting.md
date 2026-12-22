@@ -15,7 +15,9 @@
 | No eject | This DS game can't be ejected. Save and turn the console off to leave it. |
 | No backup | The save couldn't be copied. Check that the card isn't full. |
 | Can't write to SD card | The state wasn't saved. Check that the card isn't full. |
-| Can't load state | The state can't be used. Try another slot. |
+| Can't load state | It gives the reason. If the state was created on another console, load it on the kind of console that made it. If it's damaged or from another version, try another slot. If the SD card couldn't be read, turn the console off and on. |
+| State not saved | The game was busy. Go back to it, wait a moment and save again. |
+| Could not start | If the path is too long, shorten the game's file name. Otherwise copy the release onto the card again. |
 | No card | The SD card couldn't be read. Turn the console off, reseat the card and try again. |
 | Too many games | The list doesn't fit in memory. Take some games off the card. |
 
@@ -25,7 +27,7 @@ Run the `labels` tool with the card in your computer. See [Customization](custom
 
 ## The DS menu has no Save State
 
-The game is running in DSi mode. See [Which games have them](save-states.md#which-games-have-them).
+DS save states are off until you turn on NDS States in Experimental Settings. If it's already on, the game is running in DSi mode, which can't have them. See [DS save states](save-states.md#ds-save-states).
 
 ## Pico Launcher opens at startup
 

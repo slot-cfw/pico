@@ -14,7 +14,7 @@ On GBC and GB, slot pico makes a save state on the way out and picks up from it 
 
 !!! warning "Save inside DS and GBA games before you eject"
 
-    They don't make a save state when you eject. In a DS game you can also pick Save State from the menu first.
+    They don't make a save state when you eject. If you've turned on [DS save states](save-states.md#ds-save-states), you can also pick Save State from the menu first.
 
 ## Games that can't eject
 
@@ -29,8 +29,8 @@ Press <kbd>L</kbd> + <kbd>R</kbd> + <kbd>X</kbd> in a DS, GBC or GB game. The ga
 | Row | Does | DS | GBC and GB |
 | --- | --- | --- | --- |
 | Resume | Back to the game. <kbd>B</kbd> does the same | Yes | Yes |
-| Save State | Opens the [save slots](save-states.md) | Yes | Yes |
-| Load State | Opens the save slots | Yes | Yes |
+| Save State | Opens the [save slots](save-states.md) | [If turned on](save-states.md#ds-save-states) | Yes |
+| Load State | Opens the save slots | If turned on | Yes |
 | Reset Game | Restarts the game, after asking | Yes | Yes |
 | Exit Game | Ejects the cart | Yes | Yes |
 

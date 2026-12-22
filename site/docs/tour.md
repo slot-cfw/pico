@@ -33,7 +33,7 @@ Hold <kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd> to eject.<br>You're back on the 
 
 ### Save States { #save-states data-clip="states" }
 
-Every game gets four slots, each with a picture and the time you saved.<br><kbd>A</kbd> saves and <kbd>X</kbd> loads.
+GBC and GB games get four slots each. <kbd>A</kbd> saves and <kbd>X</kbd> loads.<br>DS games can have them too, from Experimental Settings.
 
 ### Settings { #settings data-clip="settings" }
 

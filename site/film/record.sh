@@ -36,4 +36,4 @@ clip insert-ds tetris-ds 220 "at:NDS/Tetris" wait:60 A wait:150
 clip eject catrap 100 "at:GB/Catrap" game wait:70 eject wait:80
 clip menu catrap 80 "at:GB/Catrap" game wait:60 menu wait:50 Down wait:26 Down wait:26 Down wait:26 Down wait:40 Up wait:20 Up wait:20 Up wait:20 Up wait:20 B wait:40
 clip states catrap 125 "at:GB/Catrap" game wait:50 menu wait:30 Down wait:30 A wait:50 A wait:50 menu wait:30 Down wait:16 Down wait:30 A wait:60 X wait:50
-clip settings catrap 60 "at:GB/Catrap" wait:50 Start wait:50 Down wait:30 Down wait:30 A wait:40 A wait:40 Down wait:50 Up wait:16 Up wait:16 Up wait:20 B wait:40
+clip settings catrap 60 "at:GB/Catrap" wait:50 Start wait:50 Down wait:30 Down wait:30 A wait:40 A wait:40 Down wait:40 A wait:50 A wait:50 A wait:40 B wait:40 Up wait:16 Up wait:16 Up wait:20 B wait:40

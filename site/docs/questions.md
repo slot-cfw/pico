@@ -8,7 +8,7 @@ hide:
 
 ## Which consoles does it work on?
 
-It's made for every console the DS Pico runs in: DS, DS Lite, DSi and the 3DS family. So far it has only been tested on a New 2DS XL.
+It's made for every console the DS Pico runs in: DS, DS Lite, DSi and the 3DS family. So far it has been tested on a New 2DS XL and a DS Lite.
 
 ## Does it work with other flashcarts?
 

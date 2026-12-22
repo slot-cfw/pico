@@ -29,7 +29,7 @@ The folder decides which shelf a game goes on. Put games right in it, because sl
 | --- | --- |
 | Game saves | Next to the game, as `<game>.sav` |
 | Save backups | `_slot/backups/<system>/` |
-| DS save states | `_slot/states/` |
+| DS save states | `_slot/states/<game>.rts`, with all four slots in one file |
 | GBC and GB save states | Next to the game, as `<game>.ys0` to `<game>.ys3` |
 | GBC and GB automatic state | Next to the game, as `<game>.yss` |
 
