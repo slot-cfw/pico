@@ -1,3 +1,28 @@
+diff --git a/code/core/arm7/source/IpcServices/GbaSaveIpcService.cpp b/code/core/arm7/source/IpcServices/GbaSaveIpcService.cpp
+--- a/code/core/arm7/source/IpcServices/GbaSaveIpcService.cpp
++++ b/code/core/arm7/source/IpcServices/GbaSaveIpcService.cpp
+@@ -4,0 +5,3 @@
++#define EJECT_FRAMES        30
++#define EJECT_KEYS_LR       (3 << 8)
++#define EJECT_KEY_Y         (1 << 1)
+@@ -19,0 +23,10 @@
++void GbaSaveIpcService::WatchEject()
++{
++    if (!_saveShared)
++        return;
++    bool held = !(*(vu16*)0x04000130 & EJECT_KEYS_LR) && !(*(vu16*)0x04000136 & EJECT_KEY_Y);
++    _ejectFrames = held ? _ejectFrames + 1 : 0;
++    if (_ejectFrames >= EJECT_FRAMES)
++        _saveShared->ejectRequested = 1;
++}
++
+diff --git a/code/core/arm7/source/IpcServices/GbaSaveIpcService.h b/code/core/arm7/source/IpcServices/GbaSaveIpcService.h
+--- a/code/core/arm7/source/IpcServices/GbaSaveIpcService.h
++++ b/code/core/arm7/source/IpcServices/GbaSaveIpcService.h
+@@ -10,0 +11,1 @@
++    u32 _ejectFrames = 0;
+@@ -18,0 +20,1 @@
++    void WatchEject();
 diff --git a/code/core/arm7/source/IpcServices/SystemIpcService.cpp b/code/core/arm7/source/IpcServices/SystemIpcService.cpp
 --- a/code/core/arm7/source/IpcServices/SystemIpcService.cpp
 +++ b/code/core/arm7/source/IpcServices/SystemIpcService.cpp
@@ -20,7 +45,9 @@ diff --git a/code/core/arm7/source/main.cpp b/code/core/arm7/source/main.cpp
 @@ -22,0 +23,2 @@
 +#include "dldi.h"
 +#include "picoLoader7.h"
-@@ -173,0 +176,27 @@
+@@ -138,0 +141,1 @@
++    sGbaSaveIpcService.WatchEject();
+@@ -173,0 +177,27 @@
 +static void enterLoader()
 +{
 +    snd_setMasterVolume(0);
@@ -48,7 +75,7 @@ diff --git a/code/core/arm7/source/main.cpp b/code/core/arm7/source/main.cpp
 +    while (true);
 +}
 +
-@@ -175,0 +205,5 @@
+@@ -175,0 +206,5 @@
 +    if (sSystemIpcService.IsLoaderRequested())
 +    {
 +        enterLoader();
@@ -134,23 +161,16 @@ diff --git a/code/core/arm9/source/Application/SplashScreen.cpp b/code/core/arm9
 diff --git a/code/core/arm9/source/Emulator/VBlankIrq.s b/code/core/arm9/source/Emulator/VBlankIrq.s
 --- a/code/core/arm9/source/Emulator/VBlankIrq.s
 +++ b/code/core/arm9/source/Emulator/VBlankIrq.s
-@@ -5,0 +6,4 @@
-+#define LAUNCHER_EXIT_KEYS          0x304
-+#define LAUNCHER_EXIT_HOLD_FRAMES   30
+@@ -5,0 +6,2 @@
 +#define LAUNCHER_EXIT_STACK         0x0203FF00
 +
-@@ -6,0 +11,20 @@
+@@ -6,0 +9,15 @@
 +#ifndef GBAR3_TEST
-+    mov r13, #0x04000000
-+    ldr lr, [r13, #0x130]
-+    ldr r13,= LAUNCHER_EXIT_KEYS
-+    tst lr, r13
-+    ldr lr, launcherExitFrames
-+    movne lr, #0
-+    addeq lr, lr, #1
-+    str lr, launcherExitFrames
-+    cmp lr, #LAUNCHER_EXIT_HOLD_FRAMES
-+    blo launcherExitNotRequested
++    ldr r13,= gGbaSaveShared
++    mcr p15, 0, r13, c7, c6, 1
++    ldr lr, [r13, #12]
++    cmp lr, #0
++    beq launcherExitNotRequested
 +    ldr lr,= nestedIrqLevel
 +    ldr lr, [lr]
 +    cmp lr, #0
@@ -160,10 +180,6 @@ diff --git a/code/core/arm9/source/Emulator/VBlankIrq.s b/code/core/arm9/source/
 +    mov r13, #0x04000000
 +    tst r4, #1
 +#endif
-@@ -55,0 +80,3 @@
-+launcherExitFrames:
-+    .word 0
-+
 diff --git a/code/core/arm9/source/LauncherExit.cpp b/code/core/arm9/source/LauncherExit.cpp
 new file mode 100644
 --- /dev/null
@@ -334,7 +350,9 @@ diff --git a/code/core/arm9/source/Save/Save.cpp b/code/core/arm9/source/Save/Sa
 +++ b/code/core/arm9/source/Save/Save.cpp
 @@ -7,0 +8,1 @@
 +#include "cp15.h"
-@@ -198,0 +200,16 @@
+@@ -117,0 +119,1 @@
++    gGbaSaveShared.ejectRequested = 0;
+@@ -198,0 +201,16 @@
 +
 +extern "C" void sav_finishBeforeExit(void)
 +{
@@ -368,6 +386,11 @@ diff --git a/code/core/arm9/source/main.cpp b/code/core/arm9/source/main.cpp
 +#include "LauncherExit.h"
 @@ -484,0 +486,1 @@
 +    launcher_setPath(argc > 2 ? argv[2] : nullptr);
+diff --git a/code/core/common/GbaSaveShared.h b/code/core/common/GbaSaveShared.h
+--- a/code/core/common/GbaSaveShared.h
++++ b/code/core/common/GbaSaveShared.h
+@@ -12,0 +13,1 @@
++    volatile u32 ejectRequested;
 diff --git a/code/core/common/SystemIpcCommand.h b/code/core/common/SystemIpcCommand.h
 --- a/code/core/common/SystemIpcCommand.h
 +++ b/code/core/common/SystemIpcCommand.h

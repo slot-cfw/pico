@@ -59,7 +59,7 @@ index cfd18f4..84b417a 100644
      u32 arm7Offset = dldiOffset + align32(driverSize);
      u32 residentSize = arm7Offset + (saveStates ? saveStates_getArm7PartSize() : 0);
 diff --git a/source/arm9/source/main.cpp b/source/arm9/source/main.cpp
-index e242654..b6313f0 100644
+index e242654..12d11f1 100644
 --- a/source/arm9/source/main.cpp
 +++ b/source/arm9/source/main.cpp
 @@ -1,13 +1,9 @@
@@ -114,7 +114,7 @@ index e242654..b6313f0 100644
              statusScreen_show();
          statusScreen_update(box);
      }
-@@ -91,21 +89,19 @@ extern "C" void loaderMain()
+@@ -91,21 +89,20 @@ extern "C" void loaderMain()
              (const pload_cheats_t*)box->launcherCheats;
      }
  
@@ -123,7 +123,8 @@ index e242654..b6313f0 100644
 +    if (box->realLoader7Size > 0x48C && enhanced[0] == 0x31454C50 && ((u32)realHeader->entryPoint & 0x3FFFF) >= 0x48C)
 +    {
 +        enhanced[1] = 1;
-+        *(vu16*)&enhanced[2] = CHEAT_MENU_KEY_L | CHEAT_MENU_KEY_R | CHEAT_MENU_KEY_SELECT;
++        *(vu16*)&enhanced[2] = CHEAT_MENU_KEY_L | CHEAT_MENU_KEY_R | CHEAT_MENU_KEY_SELECT |
++            (box->installCheatMenu ? CHEAT_MENU_KEY_DOWN : 0);
 +    }
 +
 +    if (!box->passThrough && isProblem(box->error))
@@ -248,6 +249,19 @@ index e9002f2..7a0ef91 100644
  
  /// @brief Name of the boot file of the DSpico (usually Pico Launcher). Pico Loader boots it, for example, when an
  ///        application returns to the launcher; the parasite then starts the real Pico Loader right away, without the
+diff --git a/source/common/cheatMenuHotkey.h b/source/common/cheatMenuHotkey.h
+index c1ae43c..0c4ae29 100644
+--- a/source/common/cheatMenuHotkey.h
++++ b/source/common/cheatMenuHotkey.h
+@@ -20,7 +20,7 @@
+ 
+ /// @brief The combination used when none is saved, or when the saved one is invalid. DSInGameMenu: L + R + Start
+ ///        (Pico Cheat Menu used L + R + Down + Select).
+-#define CHEAT_MENU_DEFAULT_HOTKEY (CHEAT_MENU_KEY_L | CHEAT_MENU_KEY_R | CHEAT_MENU_KEY_START)
++#define CHEAT_MENU_DEFAULT_HOTKEY (CHEAT_MENU_KEY_L | CHEAT_MENU_KEY_R)
+ 
+ /// @brief Returns whether \p keys is a combination that can be pressed: at least one supported button, and neither
+ ///        Up and Down nor Left and Right together, since the D-pad cannot press opposite directions at once.
 diff --git a/source/menu/cheatMenu.c b/source/menu/cheatMenu.c
 index dbc8395..5bb56bd 100644
 --- a/source/menu/cheatMenu.c
@@ -2281,6 +2295,63 @@ index 0000000..734f160
 +{
 +    return (s32)(u32)__aeabi_idivmod(number, divisor);
 +}
+diff --git a/source/resident/resident.c b/source/resident/resident.c
+index de92636..518256b 100644
+--- a/source/resident/resident.c
++++ b/source/resident/resident.c
+@@ -20,6 +20,8 @@
+ 
+ #define REG_VCOUNT              (*(vu16*)0x04000006)
+ #define REG_KEYINPUT            (*(vu16*)0x04000130)
++#define SDK_KEYS_XY             (*(vu16*)0x027FFFA8)
++#define SDK_KEY_X               (1 << 10)
+ #define REG_ROMCTRL             (*(vu32*)0x040001A4)
+ #define REG_EXMEMCNT            (*(vu16*)0x04000204)
+ #define REG_IE                  (*(vu32*)0x04000210)
+@@ -49,6 +51,7 @@ u32 resident_swapWord(u32 value, vu32* address) __attribute__((visibility("hidde
+ void resident_tick(void);
+ 
+ static u32 sPreviousKeys;
++static bool sPreviousCombo;
+ static u32 sOpenFrames;
+ bool sDldiStarted; // DSInGameMenu: shared with the save states
+ static u16 sSavedExmemcnt;
+@@ -122,6 +125,16 @@ static void openMenu(void)
+     saveStates_afterMenu(arm7Paused); // DSInGameMenu
+ }
+ 
++static bool isXHeld(void)
++{
++    rts_resident_t* states = &resident_header.saveStates;
++    resident_flushCaches((const void*)&states->arm7Ticks, sizeof(u32));
++    if (!states->arm7Offset || states->arm7Ticks == 0)
++        return !(SDK_KEYS_XY & SDK_KEY_X);
++    resident_flushCaches((const void*)&states->keysXY, sizeof(u32));
++    return states->keysXY & RTS_KEY_X;
++}
++
+ /// @brief Called by resident_irqHook on every interrupt, before the game's handler runs.
+ void resident_tick(void)
+ {
+@@ -129,9 +142,11 @@ void resident_tick(void)
+         return;
+     u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
+     u32 hotkey = resident_header.hotkey;
+-    if ((keys & hotkey) == hotkey && (sPreviousKeys & hotkey) != hotkey)
++    bool combo = (keys & hotkey) == hotkey && isXHeld();
++    if (combo && !sPreviousCombo)
+         sOpenFrames = CARD_LOCK_RETRY_FRAMES;
+     // DSInGameMenu: a pending save or load comes first.
++    sPreviousCombo = combo;
+     u32 previousKeys = sPreviousKeys;
+     sPreviousKeys = keys;
+     if (saveStates_tick(keys, previousKeys))
+@@ -146,4 +161,5 @@ void resident_tick(void)
+     unlockCard();
+     // The menu returns once all keys are released.
+     sPreviousKeys = 0;
++    sPreviousCombo = false;
+ }
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
 index 39acd8d..1f59dcc 100644
 --- a/source/savestates/common/SaveStates.h
@@ -2889,7 +2960,7 @@ index 13ed57e..8d5c34b 100644
      if (request == RTS_MENU_REQUEST_SAVE)
          sSaveFrames = RTS_RETRY_FRAMES;
 diff --git a/source/savestates/resident7/resident7.c b/source/savestates/resident7/resident7.c
-index f432c0e..657847d 100644
+index f432c0e..4b8710a 100644
 --- a/source/savestates/resident7/resident7.c
 +++ b/source/savestates/resident7/resident7.c
 @@ -12,6 +12,7 @@
@@ -2900,14 +2971,16 @@ index f432c0e..657847d 100644
  #include <nds/ndstypes.h>
  #include "CheatMenuDefinitions.h"
  #include "../common/stateFile.h"
-@@ -28,7 +29,32 @@
+@@ -28,7 +29,36 @@
  #define REG_IF                  (*(vu32*)0x04000214)
  #define REG_TMCNT_L(n)          (*(vu16*)(0x04000100 + (n) * 4))
  #define REG_TMCNT_H(n)          (*(vu16*)(0x04000102 + (n) * 4))
 +#define REG_VCOUNT              (*(vu16*)0x04000006)
++#define REG_KEYINPUT            (*(vu16*)0x04000130)
 +#define REG_EXTKEYIN            (*(vu16*)0x04000136)
 +#define REG_SPICNT              (*(vu16*)0x040001C0)
 +#define REG_SPIDATA             (*(vu16*)0x040001C2)
++#define SPI_1MHZ                2
 +#define SPI_BUSY                (1 << 7)
 +#define SPI_HOLD                (1 << 11)
 +#define SPI_ENABLE              (1 << 15)
@@ -2924,6 +2997,8 @@ index f432c0e..657847d 100644
 +#define IRQ_VECTOR              (*(const u32**)0x0380FFFC)
 +#define DISPATCH_WORDS          128
 +#define EXIT_CODE_WORDS         192
++#define EJECT_KEYS              (3 << 8)
++#define EJECT_FRAMES            30
 +#define EXIT_REQUEST_MAGIC      0x54495845
 +#define EXIT_PATH_MAGIC         0x58454C50
 +#define EXIT_COMBO_MAGIC        0x424D4F43
@@ -2933,7 +3008,15 @@ index f432c0e..657847d 100644
  
  // The clock of the console (RTC), a serial device behind REG_RTCCNT.
  #define REG_RTCCNT              (*(vu8*)0x04000138)
-@@ -203,7 +229,6 @@ static u32 fromBcd(u32 value)
+@@ -68,6 +98,7 @@ static union
+ /// @brief SOUNDCNT of the game when the arm7 paused. While paused, the master volume is 0: nobody updates the channels,
+ ///        so they would repeat the end of their buffers until the game continues.
+ static u16 sSoundMasterCnt;
++static u32 sEjectFrames;
+ 
+ static void muteSound(void)
+ {
+@@ -203,7 +234,6 @@ static u32 fromBcd(u32 value)
  ///        Otherwise the register is left as the game had it.
  static void readClock(cheat_menu_resident_t* resident)
  {
@@ -2941,7 +3024,7 @@ index f432c0e..657847d 100644
      u8 saved = REG_RTCCNT;
      if (saved & RTC_CS)
          return;
-@@ -236,7 +261,10 @@ static void readClock(cheat_menu_resident_t* resident)
+@@ -236,7 +266,10 @@ static void readClock(cheat_menu_resident_t* resident)
      u32 minute = fromBcd(data[5] & 0x7F);
      u32 second = fromBcd(data[6] & 0x7F);
      if (year > 99 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59)
@@ -2952,13 +3035,13 @@ index f432c0e..657847d 100644
      resident->saveStates.date = year | (month << 8) | (day << 16);
      resident->saveStates.time = hour | (minute << 8) | (second << 16) | RTS_TIME_VALID;
  }
-@@ -247,6 +275,85 @@ static void waitWhileCommand(const cheat_menu_resident_t* resident, u32 command)
+@@ -247,12 +280,108 @@ static void waitWhileCommand(const cheat_menu_resident_t* resident, u32 command)
  }
  
  /// @brief Called by rts7_entry on every arm7 vblank.
 +static u32 spiTransfer(u32 value, u32 hold)
 +{
-+    REG_SPICNT = SPI_ENABLE | hold;
++    REG_SPICNT = SPI_ENABLE | SPI_1MHZ | hold;
 +    REG_SPIDATA = value;
 +    while (REG_SPICNT & SPI_BUSY);
 +    return REG_SPIDATA & 0xFF;
@@ -3035,10 +3118,33 @@ index f432c0e..657847d 100644
 +    *lastLine = line;
 +}
 +
++static void watchEject(cheat_menu_resident_t* resident)
++{
++    u32 keysXY = ~REG_EXTKEYIN & (RTS_KEY_X | RTS_KEY_Y);
++    resident->saveStates.keysXY = keysXY;
++    if (!(keysXY & RTS_KEY_Y) || (REG_KEYINPUT & EJECT_KEYS))
++    {
++        sEjectFrames = 0;
++        return;
++    }
++    if (++sEjectFrames != EJECT_FRAMES)
++        return;
++    u32* exit = findExit();
++    if (exit && exit[EXIT_REQUEST_FRAMES] == 0)
++        exit[EXIT_REQUEST_FRAMES] = 1;
++}
++
  void rts7_tick(void)
  {
      cheat_menu_resident_t* resident = (cheat_menu_resident_t*)rts7_header.resident;
-@@ -261,14 +368,25 @@ void rts7_tick(void)
+     if (!resident)
+         return;
+     resident->saveStates.arm7Ticks++;
++    watchEject(resident);
+     if (resident->saveStates.command != RTS_ARM7_CMD_PAUSE)
+         return;
+ 
+@@ -261,14 +390,25 @@ void rts7_tick(void)
      sRegs.regs.cpu.irqSp = rts7_irqSp;
      muteSound();
      // The date of a save, or the current date for the menu.
@@ -3065,7 +3171,7 @@ index f432c0e..657847d 100644
          {
              readRegisters(&sRegs.regs);
              // The save is decided now: the messages that the arm9 sent are part of the state, and the arm9 sends them
-@@ -300,8 +418,11 @@ void rts7_tick(void)
+@@ -300,8 +440,11 @@ void rts7_tick(void)
              resident->saveStates.status = RTS_ARM7_STATUS_IDLE;
              rts7_resume(&sRegs.regs.cpu, sRegs.regs.cpu.irqSp);
          }

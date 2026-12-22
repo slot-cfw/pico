@@ -8,10 +8,10 @@ A cart carousel for the DS Pico flashcart. It starts DS, GBA, GBC and GB games o
 |---|---|
 | Left, Right | Choose a cart |
 | L, R | Change system |
-| A | Play |
+| A | Play. Keep holding it to start a GB or GBC game without its automatic state |
 | Start | Settings |
-| L+R+Select, in a game | Eject |
-| L+R+Start, in a DS, GB or GBC game | Menu |
+| L+R+Y, held in a game | Eject |
+| L+R+X, in a DS, GB or GBC game | Menu |
 
 ## Building
 

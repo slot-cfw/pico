@@ -291,7 +291,7 @@ index 8c89ffa..2cd8546 100644
      REG_BG2Y_SUB = SCALE_BGY;
      REG_BG2PA_SUB = BG2PA;
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..eb364d2 100644
+index b324137..b817060 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
 @@ -25,12 +25,19 @@
@@ -413,14 +413,14 @@ index b324137..eb364d2 100644
  int readKeysLastFrameCounter=0;
 +static int launcherExitFrames=0;
 +static void checkLauncherExit() {
-+    const int exitKeys = KEY_L | KEY_R | KEY_SELECT;
++    const int exitKeys = KEY_L | KEY_R | KEY_Y;
 +    launcherExitFrames = (keysHeld() & exitKeys) == exitKeys ? launcherExitFrames+1 : 0;
 +    if (launcherExitFrames >= 30)
 +        returnToLauncher();
 +}
 +
 +bool menuComboJustPressed() {
-+    const int menuKeys = KEY_L | KEY_R | KEY_START;
++    const int menuKeys = KEY_L | KEY_R | KEY_X;
 +    return (keysPressed & menuKeys) == menuKeys && (lastKeysPressed & menuKeys) != menuKeys;
 +}
 +
