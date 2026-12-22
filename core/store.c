@@ -152,7 +152,7 @@ bool settings_write(const char *root, const settings_t *settings)
         length += line.length;
         fresh[length++] = '\n';
     }
-    length += sprintf(fresh + length, "volume=%s\n", volumes[settings->volume]);
+    length += snprintf(fresh + length, 64, "volume=%s\n", volumes[settings->volume]);
     bool written = write_file_safely(path, fresh, length);
     free(fresh);
     free(old);
@@ -238,7 +238,7 @@ bool mark_told(const char *root, const char *game_path)
     }
     if (old)
         memcpy(fresh, old, size);
-    int added = sprintf(fresh + size, "%s\n", game_path);
+    int added = snprintf(fresh + size, strlen(game_path) + 2, "%s\n", game_path);
     bool written = write_file_safely(path, fresh, size + added);
     free(fresh);
     free(old);
