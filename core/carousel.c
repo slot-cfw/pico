@@ -31,6 +31,7 @@ void carousel_init(carousel_t *carousel, const library_t *library, const char *l
             break;
         }
     }
+    carousel->noted = carousel_game(carousel, 0);
 }
 
 static int wrapped(const carousel_t *carousel, int offset)
@@ -46,6 +47,22 @@ const game_t *carousel_game(const carousel_t *carousel, int offset)
         return NULL;
     int at = wrapped(carousel, offset);
     return &carousel->library->games[carousel->library->first[carousel->system] + at];
+}
+
+const game_t *carousel_rested(carousel_t *carousel, int frames)
+{
+    const game_t *game = carousel_game(carousel, 0);
+    if (carousel->slide != 0 || game == carousel->noted)
+    {
+        carousel->rest = 0;
+        return NULL;
+    }
+    carousel->rest += frames;
+    if (carousel->rest < REST_FRAMES)
+        return NULL;
+    carousel->rest = 0;
+    carousel->noted = game;
+    return game;
 }
 
 static void move(carousel_t *carousel, int step)
@@ -157,7 +174,7 @@ bool carousel_step(carousel_t *carousel, int frames)
     return moving;
 }
 
-bool *settings_switch(settings_t *settings, int row)
+static bool *settings_switch(settings_t *settings, int row)
 {
     switch (row)
     {
@@ -168,6 +185,24 @@ bool *settings_switch(settings_t *settings, int row)
     default:
         return NULL;
     }
+}
+
+const char *settings_value(const settings_t *settings, int row)
+{
+    static const char *const sizes[SCREEN_SIZE_COUNT] = { "ORIGINAL", "LARGE", "STRETCHED" };
+    if (row == ROW_SCREEN_SIZE)
+        return sizes[settings->screen_size];
+    settings_t copy = *settings;
+    const bool *at = settings_switch(&copy, row);
+    return !at ? "" : *at ? "ON" : "OFF";
+}
+
+static settings_action_t resize(settings_t *settings, int size)
+{
+    if (size < 0 || size >= SCREEN_SIZE_COUNT)
+        return SETTINGS_STAY;
+    settings->screen_size = size;
+    return SETTINGS_CHANGED;
 }
 
 static settings_action_t turn(bool *at, bool on)
@@ -191,6 +226,8 @@ static settings_action_t touch_settings(int *row, settings_t *settings, const in
         return SETTINGS_PICO_LAUNCHER;
     if (input->touch_x < VALUE_X)
         return SETTINGS_STAY;
+    if (touched == ROW_SCREEN_SIZE)
+        return resize(settings, (settings->screen_size + 1) % SCREEN_SIZE_COUNT);
     bool *at = settings_switch(settings, touched);
     return turn(at, !*at);
 }
@@ -208,6 +245,10 @@ settings_action_t settings_input(int *row, settings_t *settings, const input_t *
         (*row)++;
     else if (at && (input->a || input->left != input->right))
         return turn(at, input->a ? !*at : input->right);
+    else if (*row == ROW_SCREEN_SIZE && input->a)
+        return resize(settings, (settings->screen_size + 1) % SCREEN_SIZE_COUNT);
+    else if (*row == ROW_SCREEN_SIZE && input->left != input->right)
+        return resize(settings, (int)settings->screen_size + (input->right ? 1 : -1));
     else if (*row == ROW_PICO_LAUNCHER && input->a)
         return SETTINGS_PICO_LAUNCHER;
     return SETTINGS_STAY;

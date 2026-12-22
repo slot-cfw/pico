@@ -27,6 +27,8 @@ static const struct
 };
 #define SWITCH_COUNT (sizeof(switches) / sizeof(switches[0]))
 
+static const char *const screen_sizes[SCREEN_SIZE_COUNT] = { "original", "large", "stretched" };
+
 static bool *switch_of(settings_t *settings, size_t index)
 {
     return (bool *)((char *)settings + switches[index].offset);
@@ -148,6 +150,7 @@ void settings_read(const char *root, settings_t *settings)
     memset(settings, 0, sizeof(*settings));
     for (size_t i = 0; i < SWITCH_COUNT; i++)
         *switch_of(settings, i) = switches[i].normally;
+    settings->screen_size = SCREEN_LARGE;
     char path[STORE_PATH];
     store_path(path, root, "settings.txt");
     size_t size;
@@ -160,6 +163,9 @@ void settings_read(const char *root, settings_t *settings)
         for (size_t i = 0; i < SWITCH_COUNT; i++)
             if (line_value(&line, switches[i].key, &value) && (line_is(&value, "on") || line_is(&value, "off")))
                 *switch_of(settings, i) = line_is(&value, "on");
+        for (int i = 0; i < SCREEN_SIZE_COUNT; i++)
+            if (line_value(&line, "screen_size", &value) && line_is(&value, screen_sizes[i]))
+                settings->screen_size = i;
     }
     free(data);
 }
@@ -167,7 +173,7 @@ void settings_read(const char *root, settings_t *settings)
 static bool is_setting(const line_t *line)
 {
     line_t value;
-    bool known = false;
+    bool known = line_value(line, "screen_size", &value);
     for (size_t i = 0; i < SWITCH_COUNT; i++)
         known = known || line_value(line, switches[i].key, &value);
     return known;
@@ -202,6 +208,7 @@ bool settings_write(const char *root, const settings_t *settings)
     settings_t copy = *settings;
     for (size_t i = 0; i < SWITCH_COUNT; i++)
         length += snprintf(fresh + length, end - fresh - length, "%s=%s\n", switches[i].key, *switch_of(&copy, i) ? "on" : "off");
+    length += snprintf(fresh + length, end - fresh - length, "screen_size=%s\n", screen_sizes[settings->screen_size]);
     bool written = write_file_safely(path, fresh, length);
     free(fresh);
     free(old);

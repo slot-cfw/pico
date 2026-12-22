@@ -260,7 +260,7 @@ static void switches_turn_on_and_off(void)
     settings_t settings = { 0 };
     static const int rows[] = { ROW_EJECT_GBC, ROW_EJECT_GB };
     bool *const switches[] = { &settings.save_on_eject[SYSTEM_GBC], &settings.save_on_eject[SYSTEM_GB] };
-    CHECK(ROW_COUNT == 3);
+    CHECK(ROW_COUNT == 4);
     for (int i = 0; i < 2; i++)
     {
         int row = rows[i];
@@ -274,6 +274,22 @@ static void switches_turn_on_and_off(void)
     int off = ROW_Y * 2 + ROW_COUNT * ROW_STEP - BAND_Y;
     CHECK(off >= -1 && off <= 1);
     CHECK(footer_key(&(input_t){ .touched = true, .touch_x = 110, .touch_y = FOOTER_Y }) == 'B');
+}
+
+static void screen_size_steps_through_three(void)
+{
+    int row = ROW_SCREEN_SIZE;
+    settings_t settings = { .screen_size = SCREEN_ORIGINAL };
+    CHECK(strcmp(settings_value(&settings, row), "ORIGINAL") == 0);
+    CHECK(set(&row, &settings, (input_t){ .left = true }) == SETTINGS_STAY);
+    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_CHANGED && settings.screen_size == SCREEN_LARGE);
+    CHECK(strcmp(settings_value(&settings, row), "LARGE") == 0);
+    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_CHANGED && settings.screen_size == SCREEN_STRETCHED);
+    CHECK(strcmp(settings_value(&settings, row), "STRETCHED") == 0);
+    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_STAY && settings.screen_size == SCREEN_STRETCHED);
+    CHECK(set(&row, &settings, (input_t){ .a = true }) == SETTINGS_CHANGED && settings.screen_size == SCREEN_ORIGINAL);
+    CHECK(tap(&row, &settings, 210, ROW_Y + row * ROW_STEP + 8) == SETTINGS_CHANGED && settings.screen_size == SCREEN_LARGE);
+    CHECK(set(&row, &settings, (input_t){ .left = true }) == SETTINGS_CHANGED && settings.screen_size == SCREEN_ORIGINAL);
 }
 
 static void settings_answer_to_touch(void)
@@ -295,6 +311,26 @@ static void footers_answer_to_touch(void)
     CHECK(footer_key(&(input_t){ .touch_x = 50, .touch_y = FOOTER_Y }) == 0);
 }
 
+static void a_resting_cart_is_noted_once(void)
+{
+    static game_t games[3] = { { .path = "sd:/Games/GB/a.gb", .system = SYSTEM_GB }, { .path = "sd:/Games/GB/b.gb", .system = SYSTEM_GB }, { .path = "sd:/Games/GB/c.gb", .system = SYSTEM_GB } };
+    library_t library = { .games = games, .count = 3 };
+    library.size[SYSTEM_GB] = 3;
+    carousel_t carousel;
+    carousel_init(&carousel, &library, "Games/GB/b.gb");
+    CHECK(!carousel_rested(&carousel, REST_FRAMES * 2));
+    carousel_input(&carousel, &(input_t){ .right = true, .repeat_right = true });
+    CHECK(!carousel_rested(&carousel, REST_FRAMES));
+    while (carousel_step(&carousel, 1))
+        CHECK(!carousel_rested(&carousel, 1));
+    CHECK(!carousel_rested(&carousel, REST_FRAMES - 1));
+    CHECK(carousel_rested(&carousel, 1) == &games[2]);
+    CHECK(!carousel_rested(&carousel, REST_FRAMES * 2));
+    library_t empty = { 0 };
+    carousel_init(&carousel, &empty, NULL);
+    CHECK(!carousel_rested(&carousel, REST_FRAMES));
+}
+
 int main(void)
 {
     theme = skin_open();
@@ -312,9 +348,11 @@ int main(void)
     slides_settle_in_place();
     the_title_stands_in_for_a_missing_logo();
     settings_change_and_close();
+    screen_size_steps_through_three();
     settings_answer_to_touch();
     switches_turn_on_and_off();
     footers_answer_to_touch();
+    a_resting_cart_is_noted_once();
     skin_close();
     return 0;
 }

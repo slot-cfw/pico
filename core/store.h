@@ -5,9 +5,18 @@
 
 #include "library.h"
 
+typedef enum
+{
+    SCREEN_ORIGINAL,
+    SCREEN_LARGE,
+    SCREEN_STRETCHED,
+    SCREEN_SIZE_COUNT,
+} screen_size_t;
+
 typedef struct
 {
     bool save_on_eject[SYSTEM_COUNT];
+    screen_size_t screen_size;
 } settings_t;
 
 typedef struct

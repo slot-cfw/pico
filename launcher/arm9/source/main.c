@@ -172,6 +172,13 @@ static void set_seated(const game_t *game, bool seated)
     last_game_write(ROOT, &last);
 }
 
+static void remember_place(int frames)
+{
+    const game_t *game = carousel_rested(&carousel, frames);
+    if (game)
+        set_seated(game, false);
+}
+
 static bool may_start(const game_t *game)
 {
     const char *missing = missing_part(ROOT, game->system);
@@ -337,8 +344,12 @@ int main(void)
         if (action == ACTION_PLAY)
             play(carousel_game(&carousel, 0), false);
         else if (action == ACTION_OPEN_SETTINGS)
+        {
+            remember_place(REST_FRAMES);
             run_settings();
+        }
         int frames = video_elapsed();
+        remember_place(frames);
         if (action != ACTION_NONE || (frame += frames) >= STATUS_FRAMES)
         {
             frame = 0;

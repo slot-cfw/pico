@@ -69,6 +69,8 @@ shoot start
 for step in "$@"; do
     case $step in
         wait:*) sleep "${step#wait:}" ;;
+        down:*) xdotool keydown "$(name "${step#down:}")" ;;
+        up:*) xdotool keyup "$(name "${step#up:}")" ;;
         tap)
             eval "$(xdotool getwindowgeometry --shell "$(xdotool getactivewindow)")"
             xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT - 96)) mousedown 1
@@ -88,7 +90,12 @@ for step in "$@"; do
     shoot "$(echo "$step" | tr ':+' '--')"
 done
 sleep 1
-kill -9 "$emulator"
+xdotool key --clearmodifiers alt+F4
+sleep 1
+shoot closing
+for i in 1 2 3 4 5 6; do kill -0 "$emulator" 2>/dev/null && sleep 0.5; done
+kill -0 "$emulator" 2>/dev/null && echo "did not close" >/out/unclosed.txt
+kill -9 "$emulator" 2>/dev/null
 image=/tmp/sd.img
 start=$(od -An -tu4 -j454 -N4 "$image" | tr -d " ")
 [ "$(od -An -c -j54 -N3 "$image" | tr -d " ")" = FAT ] || [ "$(od -An -c -j82 -N3 "$image" | tr -d " ")" = FAT ] || image="$image@@$((start * 512))"

@@ -16,6 +16,7 @@
 static const char *const row_names[ROW_COUNT] = {
     [ROW_EJECT_GBC] = "SAVE ON EJECT GBC",
     [ROW_EJECT_GB] = "SAVE ON EJECT GB",
+    [ROW_SCREEN_SIZE] = "GB/GBC SCREEN",
     [ROW_PICO_LAUNCHER] = "OPEN PICO LAUNCHER",
 };
 
@@ -144,12 +145,10 @@ static void draw_dark_table(canvas_t *canvas, const theme_t *theme)
 void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *settings, int row)
 {
     draw_dark_table(canvas, theme);
-    settings_t copy = *settings;
     for (int i = 0; i < ROW_COUNT; i++)
     {
         draw_row(canvas, theme, i, row == i, row_names[i]);
-        const bool *at = settings_switch(&copy, i);
-        const char *value = !at ? "" : *at ? "ON" : "OFF";
+        const char *value = settings_value(settings, i);
         canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, i), value, row == i ? WHITE : FAINT, SPACE);
     }
     canvas_hints(canvas, theme->tiny, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);
