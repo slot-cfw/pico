@@ -1,3 +1,41 @@
+diff --git a/source/Makefile b/source/Makefile
+index 0ebf30d..27b3d1e 100644
+--- a/source/Makefile
++++ b/source/Makefile
+@@ -15,7 +15,7 @@ libraries:
+ # DSInGameMenu: the resident part includes the arm9 side of the save states, and their arm7 part is a blob for the
+ # arm7 (ARMv4T, without blx).
+ blobs:
+-	$(MAKE) -f Makefile.blob NAME=cheatMenu SOURCEDIR=menu
++	$(MAKE) -f Makefile.blob NAME=cheatMenu SOURCEDIR=menu SLOT_SOURCES="slot/menu.c slot/canvas.c slot/status.c"
+ 	$(MAKE) -f Makefile.blob NAME=resident SOURCEDIR=resident EXTRADIR=savestates/resident
+ 	$(MAKE) -f Makefile.blob NAME=resident7 SOURCEDIR=savestates/resident7 BLOB_CPU=arm7tdmi BLOB_ARCH=-marm BLOB_BLX=
+ 	$(MAKE) -f Makefile.blob NAME=residentLite SOURCEDIR=savestates/residentLite
+diff --git a/source/Makefile.blob b/source/Makefile.blob
+index 3b96719..b545485 100644
+--- a/source/Makefile.blob
++++ b/source/Makefile.blob
+@@ -43,6 +43,8 @@ SOURCES		:= $(SOURCEDIR)/entry.s $(SOURCEDIR)/$(NAME).c
+ ifneq ($(EXTRADIR),)
+ SOURCES		+= $(wildcard $(EXTRADIR)/*.s $(EXTRADIR)/*.c)
+ endif
++SLOT_SOURCES ?=
++SOURCES		+= $(SLOT_SOURCES)
+ OBJS		:= $(addprefix $(BUILDDIR)/,$(addsuffix .o,$(notdir $(SOURCES))))
+ DEPS		:= $(OBJS:.o=.d)
+ 
+@@ -105,6 +107,11 @@ $(BUILDDIR)/%.c.o: $(EXTRADIR)/%.c
+ 	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+ endif
+ 
++$(BUILDDIR)/%.c.o: slot/%.c
++	@echo "  CC      $<"
++	@mkdir -p $(@D)
++	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
++
+ clean:
+ 	$(V)rm -rf $(BUILDDIR) $(BIN)
+ 
 diff --git a/source/arm7/source/main.cpp b/source/arm7/source/main.cpp
 index cfd18f4..dbada25 100644
 --- a/source/arm7/source/main.cpp
@@ -201,8 +239,2040 @@ index e9002f2..7a0ef91 100644
  
  /// @brief Name of the boot file of the DSpico (usually Pico Launcher). Pico Loader boots it, for example, when an
  ///        application returns to the launcher; the parasite then starts the real Pico Loader right away, without the
+diff --git a/source/menu/cheatMenu.c b/source/menu/cheatMenu.c
+index dbc8395..690b5de 100644
+--- a/source/menu/cheatMenu.c
++++ b/source/menu/cheatMenu.c
+@@ -1,36 +1,10 @@
+-// In-game cheat menu.
+-//
+-// The menu is a position-independent blob that the parasite stores in the cheat menu file, followed by the cheat menu
+-// data of the game (see CheatMenuDefinitions.h). When the button combination is pressed, the resident part loads the
+-// menu image into memory that holds the game's code and calls cheatmenu_entry (entry.s). The menu runs inside the
+-// interrupt handler of the game, so the game is paused while the menu is open. The image is loaded from the file each
+-// time, so all static variables start at zero.
+-//
+-// The menu lists all cheats of the game from usrcheat.dat, with their folders, followed by the launcher cheats that
+-// are not in the database. The database stays on the sd card: the menu reads the game's block through its sector runs
+-// with the DLDI driver of the resident part, which holds the SDK card lock while the menu is open. Only the rows that
+-// can be visible are kept in memory.
+-//
+-// When the menu is closed after changes, the enabled cheats are written to the cheat list, which the arm7 cheat engine
+-// of Pico Loader runs every vblank, and the enable bits and the position in the list are written back to the cheat
+-// menu file for the next time.
+-//
+-// The menu is drawn on the sub engine. Everything it changes there is saved before and restored afterwards, so the
+-// game's graphics are not affected; only registers that can be read back are changed. To use little VRAM, every text
+-// cell is an 8x8 sprite with a glyph of the font. Since 128 sprites are not enough for a screen of text, the rows
+-// between the header and the status row are drawn with two sets of 32 sprites that are rewritten while the screen is
+-// displayed: each row is written as soon as the row that used the same set before it has been displayed.
+-//
+-// DSInGameMenu: the menu has a second page, Save States (savestates/menu/statesPage.c, included at the end of this
+-// file), which the functions marked DSInGameMenu call.
+-
+ #include <stddef.h>
++#include <string.h>
+ #include <nds/ndstypes.h>
+-#include "../include/picoLoader7.h"
+-#include "cheatMenuFile.h"
++#include "CheatMenuDefinitions.h"
+ #include "font.h"
+-
+-// ---- Hardware ----
++#include "../savestates/common/stateFile.h"
++#include "../slot/menu.h"
+ 
+ #define REG_DISPCNT_SUB         (*(vu32*)0x04001000)
+ #define REG_VCOUNT              (*(vu16*)0x04000006)
+@@ -40,243 +14,49 @@
+ #define REG_VRAMCNT_D           (*(vu8*)0x04000243)
+ #define REG_VRAMCNT_I           (*(vu8*)0x04000249)
+ #define REG_POWCNT              (*(vu16*)0x04000304)
++#define REG_SCFG_EXT            (*(vu32*)0x04004008)
++#define ROM_HEADER_GAME_CODE    (*(vu32*)0x023FFE0C)
+ 
+ #define PALETTE_BG_SUB          ((vu16*)0x05000400)
+-#define PALETTE_OBJ_SUB         ((vu16*)0x05000600)
+-#define OAM_SUB                 ((vu16*)0x07000400)
+-#define VRAM_SUB_OBJ            ((vu32*)0x06600000)
+-#define VRAM_LCDC_I             ((vu32*)0x068A0000)
+-
+-#define OAM_ENTRY_COUNT         128
+ 
+ #define VRAMCNT_ENABLE          0x80
+-#define VRAMCNT_D_SUB_OBJ       (VRAMCNT_ENABLE | 4)
+-#define VRAMCNT_I_SUB_OBJ       (VRAMCNT_ENABLE | 2)
+ #define VRAMCNT_LCDC            VRAMCNT_ENABLE
+-
+ #define POWCNT_LCD              (1 << 0)
+ #define POWCNT_2D_SUB           (1 << 9)
+-
++#define POWCNT_MAIN_ON_TOP      (1 << 15)
+ #define DISPCNT_FORCED_BLANK    (1 << 7)
+-// Normal display mode, sprites on, 1D sprite tile mapping with a 32 byte boundary, OAM accessible during hblank.
+-#define DISPCNT_MENU            statesPage_getMenuDispcnt((1 << 23) | (1 << 16) | (1 << 12) | (1 << 4)) // DSInGameMenu
+-
+-#define OBJ_DISABLED            (1 << 9)
+-#define OBJ_WIDE                (1 << 14) // attribute 0 shape and attribute 1 size of a 32x8 sprite
+-#define OBJ_TALL                (1 << 15) // attribute 0 shape of 8x16 and 8x32 sprites
+-#define OBJ_SIZE_8X32           (1 << 14) // attribute 1 size of an 8x32 sprite
++#define DISPCNT_NORMAL          (1 << 16)
+ 
+ #define KEY_A                   (1 << 0)
+ #define KEY_B                   (1 << 1)
+-#define KEY_SELECT              (1 << 2)
+-#define KEY_START               (1 << 3)
+ #define KEY_RIGHT               (1 << 4)
+ #define KEY_LEFT                (1 << 5)
+ #define KEY_UP                  (1 << 6)
+ #define KEY_DOWN                (1 << 7)
+-#define KEY_R                   (1 << 8)
+-#define KEY_L                   (1 << 9)
+ #define KEY_MASK                0x3FF
+-#define KEY_DIRECTIONS          (KEY_RIGHT | KEY_LEFT | KEY_UP | KEY_DOWN)
+-
+-// ---- Layout ----
+-
+-#define TEXT_COLUMNS            32
+-#define TEXT_ROWS               24
+-#define LIST_FIRST_ROW          2
+-#define LIST_VISIBLE_ROWS       (TEXT_ROWS - 3)
+-#define STATUS_ROW              (TEXT_ROWS - 1)
+-#define NAME_COLUMN             5
+-#define NAME_VISIBLE_LENGTH     (TEXT_COLUMNS - NAME_COLUMN)
+-#define SELECTED_NAME_LENGTH    96
+-#define DESCRIPTION_FIRST_ROW   3
+-#define DESCRIPTION_ROWS        (TEXT_ROWS - DESCRIPTION_FIRST_ROW)
++#define SDK_KEYS_XY             (*(vu16*)0x027FFFA8)
++#define SDK_KEY_X               (1 << 10)
+ 
+-// The selected row moves this many pixels to the right, so its name shows one character less.
+-#define FOCUS_SHIFT             6
+-
+-// The rows of the list that can be visible: the visible rows and, while the list scrolls, the row on each side.
+-#define LIST_ROW_CACHE_SIZE     (LIST_VISIBLE_ROWS + 2)
+-
+-// When the list does not fit on the screen, a scrollbar in the last column shows the position of the cursor.
+-#define SCROLLBAR_X             ((TEXT_COLUMNS - 1) * 8)
+-#define SCROLLBAR_TRACK_SPRITES 6 // 8x32 sprites; the last one is partly hidden behind the status row
+-#define THUMB_HEIGHT            16
+-
+-// ---- Tiles and sprites ----
+-
+-#define FIRST_GLYPH             0x20
+-#define GLYPH_COUNT             96
+-// After the glyphs: 4 solid tiles for the 32x8 sprites of the selection bar and of the masks, a horizontal line, 4 tiles
+-// for the 8x32 sprites of the scrollbar track and 2 tiles for the 8x16 thumb.
+-#define BAR_TILE                GLYPH_COUNT
+-#define LINE_TILE               (GLYPH_COUNT + 4)
+-#define TRACK_TILE              (GLYPH_COUNT + 5)
+-#define THUMB_TILE              (GLYPH_COUNT + 9)
+-#define TILE_VRAM_SIZE          ((GLYPH_COUNT + 11) * 32)
+-// A character that cannot appear in a name, drawn with LINE_TILE.
+-#define LINE_CHAR               0x80
+-
+-// Sprites, from the front to the back: rows 1 and 23, the 32x8 masks behind them, the scrollbar (thumb, then track),
+-// the two sets of sprites for the other text rows, and the 32x8 sprites of the selection bar. The masks have the
+-// backdrop color and hide the list rows that slide behind rows 1 and 23 while the list scrolls.
+-#define FRONT_SPRITES           0
+-#define MASK_SPRITES            (FRONT_SPRITES + TEXT_COLUMNS)
+-#define WIDE_SPRITES_PER_ROW    (TEXT_COLUMNS / 4)
+-#define THUMB_SPRITE            (MASK_SPRITES + 2 * WIDE_SPRITES_PER_ROW)
+-#define TRACK_SPRITES           (THUMB_SPRITE + 1)
+-#define TEXT_SPRITES            (TRACK_SPRITES + SCROLLBAR_TRACK_SPRITES)
+-#define BAR_SPRITES             (TEXT_SPRITES + 2 * TEXT_COLUMNS)
+-
+-// Each sprite palette uses only color 1, for the pixels of the tiles; color 0 is transparent.
+-enum
+-{
+-    PALETTE_WHITE,
+-    PALETTE_GRAY,
+-    PALETTE_YELLOW,
+-    PALETTE_GREEN,
+-    PALETTE_RED,
+-    PALETTE_CYAN,
+-    PALETTE_SIGNATURE,
+-    PALETTE_BAR,
+-    PALETTE_MASK,
+-    PALETTE_COUNT
+-};
++#define SECTOR_SIZE             RTS_SECTOR_SIZE
++#define STATUS_FRAMES           30
++#define NO_STRIP                0x8842
+ 
+-static const u16 sPaletteColors[PALETTE_COUNT] =
+-{
+-    0x7FFF, // white
+-    0x4E73, // gray
+-    0x13BF, // yellow
+-    0x13E4, // green
+-    0x109F, // red
+-    0x7EE0, // cyan
+-    0x0C63, // signature, barely brighter than the backdrop
+-    0x38E5, // selection bar, dark blue
+-    0x0000  // masks, the backdrop color
+-};
+-
+-#define BACKDROP_COLOR          0x0000
+-
+-// ---- Timing ----
+-
+-// Holding a direction key repeats it after REPEAT_DELAY frames, then every REPEAT_RATE frames.
+-#define REPEAT_DELAY            20
+-#define REPEAT_RATE             4
+-// Pixels per frame of the animations, so that moving by one row takes as long as one key repeat.
+-#define ANIMATION_SPEED         (8 / REPEAT_RATE)
+-// Number of vblank lines that drawFrame needs at least before the first line is displayed.
+-#define VBLANK_DRAW_LINES       10
+-// Names that do not fit scroll by one character every MARQUEE_SPEED frames, pausing MARQUEE_PAUSE frames at the ends.
+-#define MARQUEE_PAUSE           60
+-#define MARQUEE_SPEED           6
+-#define MESSAGE_FRAMES          120
+-
+-// ---- Database ----
+-
+-#define SECTOR_SIZE             CHEAT_MENU_SECTOR_SIZE
+-#define SECTOR_CACHE_SIZE       4
+-
+-#define ITEM_FLAG_FOLDER        (1u << 28)
+-#define ITEM_SIZE_MASK          0x00FFFFFF
+-// The top byte of the flags of a folder in which at most one cheat can be on.
+-#define ITEM_ONE_ONLY_FOLDER    0x11
+-
+-// Returned by readCheatOpcodes when the opcodes do not fit in the room left in the cheat list.
+-#define OPCODES_DO_NOT_FIT      0xFFFFFFFF
+-
+-// ---- Interface ----
+-
+-// Defined in entry.s. Hidden visibility makes the compiler use pc-relative instead of GOT-based access.
+-extern cheat_menu_image_header_t cheatmenu_header __attribute__((visibility("hidden")));
+ void cheatmenu_cleanDataCache(const void* start, u32 size) __attribute__((visibility("hidden")));
+ void cheatmenu_invalidateDataCache(const void* start, u32 size) __attribute__((visibility("hidden")));
++extern const u8 cheatmenu_tinyFont[] __attribute__((visibility("hidden")));
++extern const u8 cheatmenu_tinyFontEnd[] __attribute__((visibility("hidden")));
++extern const u8 cheatmenu_smallFont[] __attribute__((visibility("hidden")));
++extern const u8 cheatmenu_smallFontEnd[] __attribute__((visibility("hidden")));
++extern const u8 cheatmenu_wood[] __attribute__((visibility("hidden")));
+ 
+-// Called by cheatmenu_entry in entry.s.
+ u32 cheatmenu_main(cheat_menu_resident_t* resident, u32 numberOfCheats);
+ 
+-// The menu is linked without a C library, but the compiler may emit calls to these.
+-void* memset(void* dst, int value, size_t count);
+-void* memcpy(void* dst, const void* src, size_t count);
+-
+-// ---- State ----
+-
+-typedef enum
+-{
+-    ENTRY_CHEAT,
+-    ENTRY_FOLDER,
+-    ENTRY_EXTRA_CHEAT
+-} EntryType;
+-
+-// A row of the list, as read from the database.
+-typedef struct
+-{
+-    u32 item;
+-    u8 type;
+-    u8 enabledInFolder;
+-    char name[NAME_VISIBLE_LENGTH + 1];
+-} row_t;
+-
+ static cheat_menu_resident_t* sResident;
+-static cheat_menu_data_t* sData;
+-// Number of cheats in the cheat list, including the marker.
+-static u32 sNumberOfCheats;
+-
+-// Navigation. An entry is a position in the current list: the root list or the cheats of the open folder.
+-static bool sInFolder;
+-static u32 sFolderItem;
+-static u32 sFolderChildCount;
+-static bool sFolderOneOnly;
+-static char sFolderName[TEXT_COLUMNS];
+-static u32 sRootCursor;
+-static u32 sRootTop;
+-static u32 sCursor;
+-static u32 sListTop;
+-static bool sChanged;
+-static u32 sRepeatTimer;
+-
+-// The rows that can be visible, read from the database when the list scrolls. sRows[0] is the entry before sListTop.
+-static row_t sRows[LIST_ROW_CACHE_SIZE];
+-static bool sRowsValid;
+-static int sRowsFirst;
+-
+-// The full name of the selected entry, which scrolls when it does not fit.
+-static char sSelectedName[SELECTED_NAME_LENGTH + 1];
+-static u32 sSelectedNameLength;
+-static u32 sSelectedNameCursor; // sCursor + 1 of the entry in sSelectedName, or 0 if none
+-static u32 sMarqueeTimer;
+-static u32 sMarqueeOffset;
+-
+-// Selection animation: the selected entry slides to the right and the entry that was selected before slides back.
+-// The list is drawn sScrollOffset pixels away from its place and slides to it.
+-static u32 sFocusEntry;
+-static int sFocusShift;
+-static u32 sUnfocusEntry;
+-static int sUnfocusShift;
+-static int sBarY;
+-static int sScrollOffset;
+-static int sThumbY;
+-
+-// The description view, with the rows of the note of the selected entry.
+-static bool sDescriptionOpen;
+-static u32 sDescriptionStart;
+-static u32 sDescriptionEnd;
+-static char sDescriptionRows[DESCRIPTION_ROWS][TEXT_COLUMNS + 1];
+ 
+-// The message on the status row, if any, and the number of frames until it disappears (0 to keep it).
+-static const char* sMessage;
+-static u32 sMessageTimer;
++#include "../savestates/menu/canvas.c"
++#include "../savestates/menu/textRows.c"
++#include "runtime.c"
+ 
+-// Set when the database cannot be read; the main loop reports it.
+-static bool sDatabaseError;
+-
+-#include "../savestates/menu/statesPage.h" // DSInGameMenu
+-
+-static u8 sSectorCache[SECTOR_CACHE_SIZE][SECTOR_SIZE] __attribute__((aligned(32)));
+-static u32 sSectorCacheTags[SECTOR_CACHE_SIZE]; // block sector + 1, or 0 if the slot is empty
+-static u32 sSectorCacheNext;
+-
+-// The state of the sub engine that the menu changes.
+ static struct
+ {
+     u32 dispCnt;
+@@ -286,1209 +66,149 @@ static struct
+     u16 backdrop;
+     u8 vramCntD;
+     u8 vramCntI;
+-    u16 objPalette[PALETTE_COUNT]; // color 1 of each palette
+-    u16 oam[OAM_ENTRY_COUNT][3]; // attributes 0-2; attribute 3 is not changed
+-    u32 tileVram[STATES_PAGE_SAVED_VRAM_SIZE / 4]; // DSInGameMenu: the tiles and the thumbnail
+ } sSaved;
++static u8 sSector[SECTOR_SIZE] __attribute__((aligned(32)));
++static font_t sTiny;
++static font_t sSmall;
++static menu_t sMenu;
++static menu_t sBefore;
++static canvas_t sScreen;
+ 
+-// ---- Utilities ----
+-
+-void* memset(void* dst, int value, size_t count)
+-{
+-    u8* d = (u8*)dst;
+-    while (count--)
+-        *d++ = (u8)value;
+-    return dst;
+-}
+-
+-void* memcpy(void* dst, const void* src, size_t count)
+-{
+-    u8* d = (u8*)dst;
+-    const u8* s = (const u8*)src;
+-    while (count--)
+-        *d++ = *s++;
+-    return dst;
+-}
+-
+-static u32 stringLength(const char* string)
+-{
+-    u32 length = 0;
+-    while (string[length] != 0)
+-        length++;
+-    return length;
+-}
+-
+-// Unsigned division, since the menu is linked without the division routines of the compiler.
+-static u32 divide(u32 numerator, u32 denominator)
+-{
+-    u32 quotient = 0;
+-    for (int bit = 31; bit >= 0; bit--)
+-    {
+-        if ((numerator >> bit) >= denominator)
+-        {
+-            numerator -= denominator << bit;
+-            quotient |= 1u << bit;
+-        }
+-    }
+-    return quotient;
+-}
+-
+-// Formats a decimal number of up to 5 digits without division. Returns its length.
+-static u32 formatNumber(char* dst, u32 value)
+-{
+-    static const u32 sPowers[] = { 10000, 1000, 100, 10, 1 };
+-    u32 length = 0;
+-    for (u32 i = 0; i < 5; i++)
+-    {
+-        u32 digit = 0;
+-        while (value >= sPowers[i])
+-        {
+-            value -= sPowers[i];
+-            digit++;
+-        }
+-        if (digit != 0 || length != 0 || i == 4)
+-            dst[length++] = '0' + digit;
+-    }
+-    dst[length] = 0;
+-    return length;
+-}
+-
+-// Returns the pressed keys as set bits.
+-static inline u32 readKeys(void)
+-{
+-    return ~REG_KEYINPUT & KEY_MASK;
+-}
+-
+-// Waits for the start of the next vblank.
+ static void waitVBlank(void)
+ {
+     while (REG_VCOUNT == 192);
+     while (REG_VCOUNT != 192);
+ }
+ 
+-static void copyWords(vu32* dst, const vu32* src, u32 byteCount)
++static void readArm7Values(void)
+ {
+-    for (u32 i = 0; i < byteCount / 4; i++)
+-        dst[i] = src[i];
++    cheatmenu_invalidateDataCache((const void*)&sResident->saveStates.date, 16);
+ }
+ 
+-// Returns the part of the cheat menu data at the given offset.
+-static inline void* getDataPart(u32 offset)
++static bool isXDown(void)
+ {
+-    return (u8*)sData + offset;
++    if (!sResident->saveStates.menuArm7Paused)
++        return !(SDK_KEYS_XY & SDK_KEY_X);
++    readArm7Values();
++    return sResident->saveStates.keysXY & RTS_KEY_X;
+ }
+ 
+-// ---- Cheat menu file ----
+-
+-// Writes the persistent part of the cheat menu data (the enable bits and the position in the list) back to the menu
+-// image in the cheat menu file, for the next time the menu is opened. The data starts at a sector boundary of the
+-// image.
+-static bool savePersistentData(void)
++static u32 readKeys(void)
+ {
+-    u32 bytes = (sData->persistentSize + SECTOR_SIZE - 1) & ~(SECTOR_SIZE - 1);
+-    cheatmenu_cleanDataCache(sData, bytes);
+-    return cheatMenuFile_transfer(sResident, cheatmenu_header.dataOffset / SECTOR_SIZE, bytes / SECTOR_SIZE, sData,
+-        true);
++    u32 keys = ~REG_KEYINPUT & KEY_MASK;
++    u32 out = isXDown() ? MENU_KEY_X : 0;
++    if (keys & KEY_A)
++        out |= MENU_KEY_A;
++    if (keys & KEY_B)
++        out |= MENU_KEY_B;
++    if (keys & KEY_UP)
++        out |= MENU_KEY_UP;
++    if (keys & KEY_DOWN)
++        out |= MENU_KEY_DOWN;
++    if (keys & KEY_LEFT)
++        out |= MENU_KEY_LEFT;
++    if (keys & KEY_RIGHT)
++        out |= MENU_KEY_RIGHT;
++    if (keys & ~(KEY_A | KEY_B | KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
++        out |= MENU_KEY_OTHER;
++    return out;
+ }
+ 
+-// ---- Database ----
+-
+-// Returns the given sector of the game's block in usrcheat.dat, counted from the first sector of the block, through
+-// the sector cache. Returns NULL and sets sDatabaseError if the sector cannot be read.
+-static const u8* getBlockSector(u32 blockSector)
++static void readStatus(status_t* status)
+ {
+-    for (u32 i = 0; i < SECTOR_CACHE_SIZE; i++)
++    *status = (status_t){ -1, -1, -1, false };
++    if (!sResident->saveStates.menuArm7Paused)
++        return;
++    readArm7Values();
++    u32 time = sResident->saveStates.time;
++    u32 battery = sResident->saveStates.battery;
++    if (time & RTS_TIME_VALID)
+     {
+-        if (sSectorCacheTags[i] == blockSector + 1)
+-            return sSectorCache[i];
++        status->hour = time & 0xFF;
++        status->minute = time >> 8 & 0xFF;
+     }
+-
+-    u32 sector = blockSector;
+-    for (u32 i = 0; i < sData->sectorRunCount; i++)
++    if (battery & RTS_BATTERY_VALID)
+     {
+-        const cheat_menu_sector_run_t* run = &sData->sectorRuns[i];
+-        if (sector >= run->count)
+-        {
+-            sector -= run->count;
+-            continue;
+-        }
+-        u32 slot = sSectorCacheNext;
+-        sSectorCacheNext = (slot + 1) % SECTOR_CACHE_SIZE;
+-        sSectorCacheTags[slot] = 0;
+-        // The driver may copy the data with the cpu or with DMA. Cleaning the cache before the transfer prevents dirty
+-        // lines from being written back over the data later; cleaning and invalidating it afterwards keeps the data
+-        // that the cpu wrote and makes the data written by DMA visible.
+-        const dldi_header_t* driver = (const dldi_header_t*)sResident->dldiDriver;
+-        cheatmenu_cleanDataCache(sSectorCache[slot], SECTOR_SIZE);
+-        if (!((dldi_read_func_t)driver->readSectorsFuncAddress)(run->sector + sector, 1, sSectorCache[slot]))
+-            break;
+-        cheatmenu_cleanDataCache(sSectorCache[slot], SECTOR_SIZE);
+-        cheatmenu_invalidateDataCache(sSectorCache[slot], SECTOR_SIZE);
+-        sSectorCacheTags[slot] = blockSector + 1;
+-        return sSectorCache[slot];
++        status->battery = battery & RTS_BATTERY_LEVEL;
++        status->charging = battery & RTS_BATTERY_CHARGING;
+     }
+-    sDatabaseError = true;
+-    return NULL;
+ }
+ 
+-// Reads the byte at the given offset of the game's block. Returns false and sets sDatabaseError on failure.
+-static bool readByte(u32 offset, u8* value)
++static bool readStateSector(u32 sector)
+ {
+-    if (offset >= sData->blockSize)
+-    {
+-        sDatabaseError = true;
+-        return false;
+-    }
+-    u32 position = offset + sData->blockSectorOffset;
+-    const u8* sector = getBlockSector(position / SECTOR_SIZE);
+-    if (!sector)
+-        return false;
+-    *value = sector[position % SECTOR_SIZE];
+-    return true;
++    cheatmenu_cleanDataCache(sSector, SECTOR_SIZE);
++    bool read = rts_transferSectors(sResident->dldiDriver, &sResident->saveStates, sector, 1, sSector, false);
++    cheatmenu_cleanDataCache(sSector, SECTOR_SIZE);
++    cheatmenu_invalidateDataCache(sSector, SECTOR_SIZE);
++    return read;
+ }
+ 
+-// Reads the little-endian word at the given offset of the game's block. Returns false on failure.
+-static bool readWord(u32 offset, u32* value)
++static bool readPicture(u32 slot, vu16* to)
+ {
+-    u32 result = 0;
+-    for (u32 i = 0; i < 4; i++)
++    for (u32 i = 0; i < RTS_THUMBNAIL_SIZE / SECTOR_SIZE; i++)
+     {
+-        u8 byte;
+-        if (!readByte(offset + i, &byte))
++        if (!readStateSector(slot * RTS_STATE_SECTORS + RTS_SECTION_THUMBNAIL + i))
+             return false;
+-        result |= (u32)byte << (i * 8);
++        for (u32 j = 0; j < SECTOR_SIZE / 2; j++)
++            *to++ = ((const u16*)sSector)[j];
+     }
+-    *value = result;
+-    return true;
+-}
+-
+-// Advances *offset past the zero-terminated string at *offset, which must end before end. Returns false and sets
+-// sDatabaseError if the string cannot be read.
+-static bool skipString(u32* offset, u32 end)
+-{
+-    u8 c;
+-    do
+-    {
+-        if (*offset >= end)
+-        {
+-            sDatabaseError = true;
+-            return false;
+-        }
+-        if (!readByte((*offset)++, &c))
+-            return false;
+-    } while (c != 0);
+     return true;
+ }
+ 
+-// Decodes the UTF-8 character at *offset, which must be before end, and advances *offset past it. Returns the code
+-// point; '?' for an invalid sequence, which never includes the byte that ends it, so a terminator is never skipped;
+-// or 0 at the terminator, at end and on a read error.
+-static u32 readUtf8(u32* offset, u32 end)
+-{
+-    u8 c;
+-    if (*offset >= end || !readByte(*offset, &c))
+-        return 0;
+-    (*offset)++;
+-    if (c < 0x80)
+-        return c;
+-    u32 count = c >= 0xC2 && c <= 0xDF ? 1 : (c >= 0xE0 && c <= 0xEF ? 2 : (c >= 0xF0 && c <= 0xF4 ? 3 : 0));
+-    if (count == 0)
+-        return '?';
+-    u32 codePoint = c & (0x3F >> count);
+-    for (u32 i = 0; i < count; i++)
+-    {
+-        if (*offset >= end || !readByte(*offset, &c) || (c & 0xC0) != 0x80)
+-            return '?';
+-        (*offset)++;
+-        codePoint = (codePoint << 6) | (c & 0x3F);
+-    }
+-    // Overlong encodings, surrogates and values beyond Unicode are invalid.
+-    static const u32 sMinimum[] = { 0x80, 0x800, 0x10000 };
+-    if (codePoint < sMinimum[count - 1] || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF))
+-        return '?';
+-    return codePoint;
+-}
+-
+-// Returns the character that shows the given code point: the font has the ASCII characters, Latin-1 letters lose
+-// their accents and other characters become '?'.
+-static char toDisplayChar(u32 codePoint)
+-{
+-    if (codePoint < 0x80)
+-        return (char)codePoint;
+-    if (codePoint >= 0xC0 && codePoint <= 0xFF)
+-        return sLatin1ToAscii[codePoint - 0xC0];
+-    return '?';
+-}
+-
+-// Reads the zero-terminated UTF-8 name at the given offset for display, at most maxLength characters. Returns its
+-// length.
+-static u32 readName(u32 offset, char* dst, u32 maxLength)
+-{
+-    u32 length = 0;
+-    u32 c;
+-    while (length < maxLength && (c = readUtf8(&offset, sData->blockSize)) != 0)
+-        dst[length++] = toDisplayChar(c);
+-    dst[length] = 0;
+-    return length;
+-}
+-
+-// Returns the offset of the given item in the game's block.
+-static u32 getItemOffset(u32 item)
+-{
+-    const void* offsets = getDataPart(sData->itemOffsetsOffset);
+-    if (sData->itemOffsetShift)
+-        return ((const u16*)offsets)[item] << sData->itemOffsetShift;
+-    return ((const u32*)offsets)[item];
+-}
+-
+-// Returns the offset of the end of the given item: the start of the next item, or the end of the block.
+-static u32 getItemEnd(u32 item)
+-{
+-    return item + 1 < sData->itemCount ? getItemOffset(item + 1) : sData->blockSize;
+-}
+-
+-// Returns the flags of the given item, or 0 if they cannot be read.
+-static u32 getItemFlags(u32 item)
+-{
+-    u32 flags = 0;
+-    readWord(getItemOffset(item), &flags);
+-    return flags;
+-}
+-
+-static u32 readItemName(u32 item, char* dst, u32 maxLength)
+-{
+-    return readName(getItemOffset(item) + 4, dst, maxLength);
+-}
+-
+-// Reads the opcodes of the given cheat item into dst, which has room for maxWords words. Returns the number of opcode
+-// words, OPCODES_DO_NOT_FIT if they do not fit, or 0 if the cheat has no opcodes or cannot be read (which sets
+-// sDatabaseError).
+-static u32 readCheatOpcodes(u32 item, u32* dst, u32 maxWords)
++static void readSlot(u32 index)
+ {
+-    u32 end = getItemEnd(item);
+-    u32 offset = getItemOffset(item) + 4;
+-    // The name and the note are followed by the number of opcode words, aligned to 4 bytes from the start of the block.
+-    if (!skipString(&offset, end) || !skipString(&offset, end))
+-        return 0;
+-    offset = (offset + 3) & ~3;
+-    u32 wordCount;
+-    if (!readWord(offset, &wordCount))
+-        return 0;
+-    offset += 4;
+-    if ((wordCount & 1) || offset > end || wordCount > (end - offset) / 4)
+-    {
+-        sDatabaseError = true;
+-        return 0;
+-    }
+-    if (wordCount > maxWords)
+-        return OPCODES_DO_NOT_FIT;
+-    for (u32 i = 0; i < wordCount; i++)
+-    {
+-        if (!readWord(offset + i * 4, &dst[i]))
+-            return 0;
+-    }
+-    return wordCount;
+-}
+-
+-// Enable bits: one per database item, followed by one per extra cheat (index itemCount + extra cheat index).
+-static bool isEnabled(u32 index)
+-{
+-    const u8* bits = (const u8*)getDataPart(sData->enabledBitsOffset);
+-    return (bits[index >> 3] >> (index & 7)) & 1;
+-}
+-
+-static void setEnabled(u32 index, bool enabled)
+-{
+-    u8* bits = (u8*)getDataPart(sData->enabledBitsOffset) + (index >> 3);
+-    if (enabled)
+-        *bits |= 1 << (index & 7);
+-    else
+-        *bits &= ~(1 << (index & 7));
+-}
+-
+-// ---- Cheat list ----
+-
+-// Cheat preprocessing, the same as in arm7/source/loader/CheatPreprocessor.cpp: some cheats contain hacks that modify
+-// the cheat engine of other cheat devices. They are replaced by the equivalent features of the Pico Loader engine.
+-
+-static int findOpcode(const pload_cheat_opcode_t* opcodes, int start, int count, u32 a, u32 b)
+-{
+-    for (int i = start; i < count; i++)
+-    {
+-        if (opcodes[i].a == a && opcodes[i].b == b)
+-            return i;
+-    }
+-    return -1;
+-}
+-
+-static void setNop(pload_cheat_opcode_t* opcode)
+-{
+-    opcode->a = 0xD4000000;
+-    opcode->b = 0;
+-}
+-
+-// Replaces the hack that starts with the opcode (startA, startB) and ends with (endA, endB) with nops, and modifies
+-// the first opcode in between whose first word is opcodeA.
+-static void patchHack(pload_cheat_opcode_t* opcodes, int count, u32 startA, u32 startB, u32 endA, u32 endB,
+-    u32 opcodeA, u32 orValue, u32 subtractValue)
+-{
+-    int start = findOpcode(opcodes, 0, count, startA, startB);
+-    if (start < 0)
+-        return;
+-    setNop(&opcodes[start++]);
+-    int end = findOpcode(opcodes, start, count, endA, endB);
+-    int searchEnd = end < 0 ? count : end;
+-    for (int i = start; i < searchEnd; i++)
+-    {
+-        if (opcodes[i].a == opcodeA)
+-        {
+-            opcodes[i].a = (opcodes[i].a | orValue) - subtractValue;
+-            break;
+-        }
+-    }
+-    if (end >= 0)
+-        setNop(&opcodes[end]);
+-}
+-
+-static void preprocessCheat(pload_cheat_opcode_t* opcodes, int count)
+-{
+-    // Hacks that modify the 0xD4 handler, replaced by the custom data operations of the cheat engine.
+-    patchHack(opcodes, count, 0x023FE424, 0xE1833004, 0x023FE424, 0xE0833004, 0xD4000000, 1, 0);
+-    patchHack(opcodes, count, 0x023FE424, 0xE0033004, 0x023FE424, 0xE0833004, 0xD4000000, 2, 0);
+-    patchHack(opcodes, count, 0x023FE424, 0xE0833004, 0x023FE424, 0xE0833004, 0xD4000000, 0, 0);
+-    int dbFix = findOpcode(opcodes, 0, count, 0x023FE4D8, 0x0A000003);
+-    if (dbFix >= 0)
+-        setNop(&opcodes[dbFix]);
+-    // Assembly cheats written for the Action Replay DS: the 0x0E code becomes 0xC2 in ARM mode.
+-    patchHack(opcodes, count, 0x023FE074, 0x012FFF11, 0x023FE074, 0xE3520003, 0xE0000000, 0, 0x1E000000);
+-}
+-
+-// Writes the enabled cheats to the cheat list after the marker, up to the resident part, and sets the new number of
+-// cheats. The resident part has paused the cheat engine while the menu is open. Returns false if not all enabled
+-// cheats fit in the list; read errors set sDatabaseError.
+-static bool updateActiveCheats(void)
+-{
+-    cheat_menu_list_header_t* list = sResident->list;
+-    u8* cheats = (u8*)(list + 1);
+-    u32 capacity = list->marker[5] - sizeof(*list);
+-    u32 used = 0;
+-    u32 count = 0;
+-    bool allFit = true;
+-    for (u32 item = 0; item < sData->itemCount; item++)
+-    {
+-        if (!isEnabled(item))
+-            continue;
+-        pload_cheat_t* cheat = (pload_cheat_t*)(cheats + used);
+-        u32 maxWords = capacity - used >= 4 ? (capacity - used - 4) / 4 : 0;
+-        u32 wordCount = readCheatOpcodes(item, (u32*)cheat->opcodes, maxWords);
+-        if (wordCount == OPCODES_DO_NOT_FIT)
+-        {
+-            allFit = false;
+-            continue;
+-        }
+-        // A cheat without opcodes has nothing to run.
+-        if (wordCount == 0)
+-            continue;
+-        cheat->length = wordCount * 4;
+-        preprocessCheat(cheat->opcodes, wordCount / 2);
+-        used += 4 + cheat->length;
+-        count++;
+-    }
+-
+-    // The extra cheats are stored in the cheat menu data, already preprocessed.
+-    const u8* extraCheat = (const u8*)getDataPart(sData->extraCheatsOffset);
+-    for (u32 i = 0; i < sData->extraCheatCount; i++)
+-    {
+-        u32 size = 4 + ((const pload_cheat_t*)extraCheat)->length;
+-        if (isEnabled(sData->itemCount + i))
+-        {
+-            if (size <= capacity - used)
+-            {
+-                memcpy(cheats + used, extraCheat, size);
+-                used += size;
+-                count++;
+-            }
+-            else
+-            {
+-                allFit = false;
+-            }
+-        }
+-        extraCheat += size;
+-    }
+-
+-    // The cheat engine runs on the arm7, which does not see the data cache of the arm9.
+-    cheatmenu_cleanDataCache(cheats, used);
+-    // The marker stays the first cheat.
+-    sNumberOfCheats = 1 + count;
+-    return allFit;
+-}
+-
+-// ---- List ----
+-
+-static u32 getEntryCount(void)
+-{
+-    if (statesPage_isOpen()) // DSInGameMenu
+-        return statesPage_getEntryCount();
+-    return sInFolder ? sFolderChildCount : sData->rootCount + sData->extraCheatCount;
+-}
+-
+-static bool hasScrollbar(void)
+-{
+-    return getEntryCount() > LIST_VISIBLE_ROWS;
+-}
+-
+-// Returns how many characters of a name are visible in the list. A row that is shifted to the right shows one
+-// character less, and the scrollbar takes the last column.
+-static u32 getVisibleNameLength(bool shifted)
+-{
+-    return NAME_VISIBLE_LENGTH - shifted - hasScrollbar();
+-}
+-
+-// Returns the item of the given entry of the current list, or itemCount + its index for an extra cheat.
+-static u32 getEntryItem(u32 entry)
+-{
+-    if (sInFolder)
+-        return sFolderItem + 1 + entry;
+-    if (entry < sData->rootCount)
+-        return ((const u16*)getDataPart(sData->rootItemsOffset))[entry];
+-    return sData->itemCount + entry - sData->rootCount;
+-}
+-
+-static void getExtraCheatName(u32 extraIndex, char* dst)
+-{
+-    static const char sPrefix[] = "Launcher cheat ";
+-    memcpy(dst, sPrefix, sizeof(sPrefix) - 1);
+-    formatNumber(dst + sizeof(sPrefix) - 1, extraIndex + 1);
+-}
+-
+-static u32 countEnabledInFolder(u32 folderItem, u32 childCount)
+-{
+-    u32 count = 0;
+-    for (u32 i = 0; i < childCount; i++)
+-        count += isEnabled(folderItem + 1 + i);
+-    return count;
+-}
+-
+-static void loadRow(row_t* row, u32 entry)
+-{
+-    if (statesPage_isOpen()) // DSInGameMenu
+-    {
+-        statesPage_loadRow(row, entry);
++    menu_slot_t* slot = &sMenu.slots[index];
++    const rts_state_header_t* header = (const rts_state_header_t*)sSector;
++    if (!readStateSector(index * RTS_STATE_SECTORS) || header->magic != RTS_STATE_MAGIC)
+         return;
+-    }
+-    row->item = getEntryItem(entry);
+-    row->enabledInFolder = 0;
+-    if (row->item >= sData->itemCount)
++    slot->used = true;
++    if (header->gameCode != ROM_HEADER_GAME_CODE || header->version != RTS_STATE_VERSION ||
++        header->sectors != RTS_STATE_SECTORS)
+     {
+-        row->type = ENTRY_EXTRA_CHEAT;
+-        getExtraCheatName(row->item - sData->itemCount, row->name);
+-        return;
+-    }
+-    u32 flags = getItemFlags(row->item);
+-    row->type = (flags & ITEM_FLAG_FOLDER) ? ENTRY_FOLDER : ENTRY_CHEAT;
+-    if (row->type == ENTRY_FOLDER)
+-        row->enabledInFolder = countEnabledInFolder(row->item, flags & ITEM_SIZE_MASK) != 0;
+-    readItemName(row->item, row->name, NAME_VISIBLE_LENGTH);
+-}
+-
+-// Makes sRows hold the rows that can be visible. When the list scrolls, the rows that stay are moved instead of being
+-// read again.
+-static void updateRows(void)
+-{
+-    int first = (int)sListTop - 1;
+-    if (sRowsValid && sRowsFirst == first)
+         return;
+-    int move = sRowsValid ? first - sRowsFirst : LIST_ROW_CACHE_SIZE;
+-    int entryCount = getEntryCount();
+-    for (int n = 0; n < LIST_ROW_CACHE_SIZE; n++)
+-    {
+-        // Go through the rows in the direction in which they move, so that no row is overwritten before it is moved.
+-        int i = move >= 0 ? n : LIST_ROW_CACHE_SIZE - 1 - n;
+-        int from = i + move;
+-        if (from >= 0 && from < LIST_ROW_CACHE_SIZE)
+-            sRows[i] = sRows[from];
+-        else if (first + i >= 0 && first + i < entryCount)
+-            loadRow(&sRows[i], first + i);
+     }
+-    sRowsFirst = first;
+-    sRowsValid = true;
+-}
+-
+-static void resetMarquee(void)
+-{
+-    sMarqueeTimer = 0;
+-    sMarqueeOffset = 0;
++    slot->dated = header->saveTime & RTS_TIME_VALID;
++    slot->year = header->saveDate;
++    slot->month = header->saveDate >> 8;
++    slot->day = header->saveDate >> 16;
++    slot->hour = header->saveTime;
++    slot->minute = header->saveTime >> 8;
++    vu16* picture = CANVAS_THUMBNAILS + index * (RTS_THUMBNAIL_SIZE / 2);
++    if (sCanvas && (header->flags & RTS_STATE_FLAG_THUMBNAIL) && readPicture(index, picture))
++        slot->picture = (const u16*)picture;
+ }
+ 
+-// Reads the full name of the selected entry when the selection changed.
+-static void updateSelectedName(void)
++static void readStrip(void)
+ {
+-    if (sSelectedNameCursor == sCursor + 1)
+-        return;
+-    sSelectedNameCursor = sCursor + 1;
+-    resetMarquee();
+-    sSelectedName[0] = 0;
+-    if (statesPage_isOpen()) // DSInGameMenu
+-    {
+-        statesPage_getSelectedName(sSelectedName, sizeof(sSelectedName));
+-    }
+-    else if (getEntryCount() != 0)
++    vu16* strip = CANVAS + BAND_Y * SCREEN_W;
++    const rts_resident_t* saveStates = &sResident->saveStates;
++    if (saveStates->screensRunCount != 0 && rts_transferRuns(sResident->dldiDriver, saveStates->screensRuns,
++        saveStates->screensRunCount, RTS_STRIP_SECTOR, RTS_STRIP_SECTORS, (void*)strip, false))
+     {
+-        u32 item = getEntryItem(sCursor);
+-        if (item >= sData->itemCount)
+-            getExtraCheatName(item - sData->itemCount, sSelectedName);
+-        else
+-            readItemName(item, sSelectedName, SELECTED_NAME_LENGTH);
+-    }
+-    sSelectedNameLength = stringLength(sSelectedName);
+-}
+-
+-// Scrolls the selected name when it does not fit: in its row of the list, or in its own row in the description view.
+-static void updateMarquee(void)
+-{
+-    u32 visibleLength = sDescriptionOpen ? TEXT_COLUMNS : getVisibleNameLength(true);
+-    if (sSelectedNameLength <= visibleLength)
+         return;
+-    u32 maxOffset = sSelectedNameLength - visibleLength;
+-    sMarqueeTimer++;
+-    if (sMarqueeOffset == 0 || sMarqueeOffset >= maxOffset)
+-    {
+-        if (sMarqueeTimer < MARQUEE_PAUSE)
+-            return;
+-        if (sMarqueeOffset >= maxOffset)
+-        {
+-            resetMarquee();
+-            return;
+-        }
+     }
+-    if (sMarqueeTimer >= MARQUEE_SPEED)
+-    {
+-        sMarqueeTimer = 0;
+-        sMarqueeOffset++;
+-    }
+-}
+-
+-// ---- Selection animation ----
+-
+-// Moves value towards target: by half of the distance while it is long, then at the animation speed, so that holding
+-// a direction key moves at a constant speed.
+-static int approach(int value, int target)
+-{
+-    int distance = target - value;
+-    int length = distance < 0 ? -distance : distance;
+-    int step = length > 16 ? length >> 1 : ANIMATION_SPEED;
+-    if (step > length)
+-        step = length;
+-    return value + (distance < 0 ? -step : step);
+-}
+-
+-static int getCursorBarY(void)
+-{
+-    return (LIST_FIRST_ROW + sCursor - sListTop) * 8;
+-}
+-
+-static int getThumbY(void)
+-{
+-    u32 entryCount = getEntryCount();
+-    u32 range = LIST_VISIBLE_ROWS * 8 - THUMB_HEIGHT;
+-    return LIST_FIRST_ROW * 8 + (entryCount > 1 ? divide(range * sCursor, entryCount - 1) : 0);
++    for (u32 i = 0; i < SCREEN_W * STRIP_H; i++)
++        strip[i] = NO_STRIP;
+ }
+ 
+-// Starts the animation of a new list, without movement of the bar.
+-static void resetSelectionAnimation(void)
++static void draw(const menu_t* before)
+ {
+-    sFocusEntry = sCursor;
+-    sFocusShift = 0;
+-    sUnfocusShift = 0;
+-    sBarY = getCursorBarY();
+-    sScrollOffset = 0;
+-    sThumbY = getThumbY();
+-}
+-
+-static void updateSelectionAnimation(void)
+-{
+-    if (sCursor != sFocusEntry)
++    if (!sCanvas)
+     {
+-        // When the selection returns to the entry that is still sliding back, it continues from where it is.
+-        int shift = sCursor == sUnfocusEntry ? sUnfocusShift : 0;
+-        sUnfocusEntry = sFocusEntry;
+-        sUnfocusShift = sFocusShift;
+-        sFocusEntry = sCursor;
+-        sFocusShift = shift;
+-    }
+-    sFocusShift = approach(sFocusShift, FOCUS_SHIFT);
+-    sUnfocusShift = approach(sUnfocusShift, 0);
+-    sBarY = approach(sBarY, getCursorBarY());
+-    sScrollOffset = approach(sScrollOffset, 0);
+-    sThumbY = approach(sThumbY, getThumbY());
+-}
+-
+-// Returns the horizontal shift in pixels of the row of the given entry.
+-static u32 getEntryShift(u32 entry)
+-{
+-    if (entry == sFocusEntry)
+-        return sFocusShift;
+-    if (entry == sUnfocusEntry)
+-        return sUnfocusShift;
+-    return 0;
+-}
+-
+-// ---- Navigation ----
+-
+-static void showMessage(const char* message)
+-{
+-    sMessage = message;
+-    sMessageTimer = MESSAGE_FRAMES;
+-}
+-
+-// Selects the given entry, limited to the list, and scrolls the list to show it.
+-static void setCursor(int cursor)
+-{
+-    u32 entryCount = getEntryCount();
+-    if (cursor >= (int)entryCount)
+-        cursor = entryCount - 1;
+-    if (cursor < 0)
+-        cursor = 0;
+-    sCursor = cursor;
+-    u32 previousTop = sListTop;
+-    if (sCursor < sListTop)
+-        sListTop = sCursor;
+-    else if (sCursor >= sListTop + LIST_VISIBLE_ROWS)
+-        sListTop = sCursor - LIST_VISIBLE_ROWS + 1;
+-    // The rows stay where they were and slide to their new place, by one row at most.
+-    sScrollOffset += ((int)sListTop - (int)previousTop) * 8;
+-    if (sScrollOffset > 8)
+-        sScrollOffset = 8;
+-    else if (sScrollOffset < -8)
+-        sScrollOffset = -8;
+-}
+-
+-// Moves the cursor by the given number of entries. Single steps wrap around at the ends of the list.
+-static void moveCursor(int move)
+-{
+-    int cursor = (int)sCursor + move;
+-    int entryCount = getEntryCount();
+-    if (move == -1 && cursor < 0)
+-        cursor = entryCount - 1;
+-    else if (move == 1 && cursor >= entryCount)
+-        cursor = 0;
+-    setCursor(cursor);
+-}
+-
+-static void openFolder(u32 folderItem)
+-{
+-    u32 flags = getItemFlags(folderItem);
+-    sRootCursor = sCursor;
+-    sRootTop = sListTop;
+-    sInFolder = true;
+-    sFolderItem = folderItem;
+-    sFolderChildCount = flags & ITEM_SIZE_MASK;
+-    sFolderOneOnly = (flags >> 24) == ITEM_ONE_ONLY_FOLDER;
+-    readItemName(folderItem, sFolderName, TEXT_COLUMNS - 8);
+-    sCursor = 0;
+-    sListTop = 0;
+-    sRowsValid = false;
+-    sSelectedNameCursor = 0;
+-    resetSelectionAnimation();
+-}
+-
+-static void closeFolder(void)
+-{
+-    sInFolder = false;
+-    sCursor = sRootCursor;
+-    sListTop = sRootTop;
+-    sRowsValid = false;
+-    sSelectedNameCursor = 0;
+-    resetSelectionAnimation();
+-}
+-
+-// Opens the selected folder, or turns the selected cheat on or off. In a folder where at most one cheat can be on,
+-// turning a cheat on turns the others off.
+-static void toggleEntry(void)
+-{
+-    if (getEntryCount() == 0)
+-        return;
+-    u32 item = getEntryItem(sCursor);
+-    if (item < sData->itemCount && (getItemFlags(item) & ITEM_FLAG_FOLDER))
+-    {
+-        openFolder(item);
+-        return;
+-    }
+-    bool enable = !isEnabled(item);
+-    if (enable && sInFolder && sFolderOneOnly)
+-    {
+-        for (u32 i = 0; i < sFolderChildCount; i++)
+-            setEnabled(sFolderItem + 1 + i, false);
+-    }
+-    setEnabled(item, enable);
+-    sChanged = true;
+-}
+-
+-// Turns off all cheats of the open folder, or all cheats when no folder is open.
+-static void disableAll(void)
+-{
+-    if (sInFolder)
+-    {
+-        for (u32 i = 0; i < sFolderChildCount; i++)
+-            setEnabled(sFolderItem + 1 + i, false);
+-    }
+-    else
+-    {
+-        for (u32 i = 0; i < sData->itemCount + sData->extraCheatCount; i++)
+-            setEnabled(i, false);
+-    }
+-    // The folder rows show whether a cheat in them is on, so they are read again.
+-    sRowsValid = false;
+-    sChanged = true;
+-    showMessage(sInFolder ? "All cheats in this folder off" : "All cheats off");
+-}
+-
+-// ---- Description ----
+-
+-// The note of the selected entry stays on the sd card: only the rows that fit on the screen are read, and a longer
+-// note is cut. All reads stay within the note and take place before drawing.
+-
+-// Returns the next character of the note at *offset as it is drawn: '\n' for a line break (LF, CR or CR LF), a space
+-// for other control characters, and 0 at the end of the note.
+-static char readDescriptionChar(u32* offset)
+-{
+-    u32 c = readUtf8(offset, sDescriptionEnd);
+-    if (c == '\r')
+-    {
+-        u32 next = *offset;
+-        if (readUtf8(&next, sDescriptionEnd) == '\n')
+-            *offset = next;
+-        return '\n';
+-    }
+-    if (c == '\n' || c == 0)
+-        return (char)c;
+-    if (c < 0x20 || c == 0x7F)
+-        return ' ';
+-    return toDisplayChar(c);
+-}
+-
+-// Reads the row of the note that starts at offset into row and returns the offset of the next row. Words that do not
+-// fit wrap to the next row; a word longer than a row is split.
+-static u32 readDescriptionRow(u32 offset, char* row)
+-{
+-    u32 length = 0;
+-    u32 spaceLength = 0;
+-    u32 afterSpace = 0;
+-    bool newline = false;
+-    while (offset < sDescriptionEnd && length < TEXT_COLUMNS)
+-    {
+-        char c = readDescriptionChar(&offset);
+-        if (c == 0)
+-            break;
+-        if (c == '\n')
+-        {
+-            newline = true;
+-            break;
+-        }
+-        if (c == ' ')
+-        {
+-            spaceLength = length;
+-            afterSpace = offset;
+-        }
+-        row[length++] = c;
+-    }
+-    if (!newline && length == TEXT_COLUMNS && offset < sDescriptionEnd)
+-    {
+-        u32 next = offset;
+-        char c = readDescriptionChar(&next);
+-        if (c == '\n')
+-        {
+-            offset = next;
+-        }
+-        else if (c == ' ')
+-        {
+-            // Spaces at a wrap do not start the next row, and neither does a line break right after them.
+-            do
+-            {
+-                offset = next;
+-                c = readDescriptionChar(&next);
+-            } while (c == ' ');
+-            if (c == '\n')
+-                offset = next;
+-        }
+-        else if (afterSpace != 0 && spaceLength != 0)
+-        {
+-            // The last word does not fit: it starts the next row.
+-            length = spaceLength;
+-            offset = afterSpace;
+-        }
+-    }
+-    while (length != 0 && row[length - 1] == ' ')
+-        length--;
+-    row[length] = 0;
+-    return offset;
+-}
+-
+-// Returns whether the note has visible characters from offset on.
+-static bool hasDescriptionText(u32 offset)
+-{
+-    char c;
+-    while ((c = readDescriptionChar(&offset)) != 0)
+-    {
+-        if (c != ' ' && c != '\n')
+-            return true;
+-    }
+-    return false;
+-}
+-
+-static void setDescriptionMessage(const char* message)
+-{
+-    memset(sDescriptionRows, 0, sizeof(sDescriptionRows));
+-    memcpy(sDescriptionRows[0], message, stringLength(message));
+-}
+-
+-// Reads the rows of the note between sDescriptionStart and sDescriptionEnd.
+-static void loadDescription(void)
+-{
+-    memset(sDescriptionRows, 0, sizeof(sDescriptionRows));
+-    u32 offset = sDescriptionStart;
+-    for (u32 row = 0; row < DESCRIPTION_ROWS && offset < sDescriptionEnd && !sDatabaseError; row++)
+-        offset = readDescriptionRow(offset, sDescriptionRows[row]);
+-    if (!sDatabaseError && hasDescriptionText(offset))
+-    {
+-        // The note does not fit on the screen: the last row ends with "..." to show that it is cut.
+-        char* row = sDescriptionRows[DESCRIPTION_ROWS - 1];
+-        u32 length = stringLength(row);
+-        if (length > TEXT_COLUMNS - 3)
+-            length = TEXT_COLUMNS - 3;
+-        memcpy(&row[length], "...", 4);
+-    }
+-    if (sDatabaseError)
+-    {
+-        // The error is shown here instead of on the status row, which the description covers.
+-        setDescriptionMessage("Error reading description.");
+-        sDatabaseError = false;
+-    }
+-    else if (!hasDescriptionText(sDescriptionStart))
+-    {
+-        setDescriptionMessage("No description available.");
+-    }
+-}
+-
+-// Opens the description view with the note of the selected entry.
+-static void openDescription(void)
+-{
+-    if (getEntryCount() == 0)
+-        return;
+-    sDescriptionOpen = true;
+-    sDescriptionStart = 0;
+-    sDescriptionEnd = 0;
+-    resetMarquee();
+-    // An item starts with its flags, its name and its note. Extra cheats have no note.
+-    u32 item = getEntryItem(sCursor);
+-    if (item < sData->itemCount)
+-    {
+-        u32 offset = getItemOffset(item);
+-        u32 end = getItemEnd(item);
+-        if (offset >= end || end > sData->blockSize)
+-        {
+-            sDatabaseError = true;
+-        }
+-        else
+-        {
+-            offset += 4;
+-            if (skipString(&offset, end))
+-            {
+-                sDescriptionStart = offset;
+-                if (skipString(&offset, end))
+-                    sDescriptionEnd = offset - 1;
+-            }
+-        }
+-    }
+-    loadDescription();
+-}
+-
+-static void closeDescription(void)
+-{
+-    sDescriptionOpen = false;
+-    resetMarquee();
+-}
+-
+-// ---- Drawing ----
+-
+-// Writes a string to a composed text row from the given column, at most maxLength characters. Returns the number of
+-// characters written.
+-static u32 putString(char* chars, u8* palettes, u32 column, const char* string, u32 maxLength, u32 palette)
+-{
+-    u32 length = 0;
+-    while (string[length] != 0 && length < maxLength && column + length < TEXT_COLUMNS)
+-    {
+-        chars[column + length] = string[length];
+-        palettes[column + length] = palette;
+-        length++;
+-    }
+-    return length;
+-}
+-
+-// Fills a composed text row with a horizontal line.
+-static void putLine(char* chars, u8* palettes)
+-{
+-    for (u32 i = 0; i < TEXT_COLUMNS; i++)
+-    {
+-        chars[i] = LINE_CHAR;
+-        palettes[i] = PALETTE_GRAY;
+-    }
+-}
+-
+-static void clearRow(char* chars, u8* palettes)
+-{
+-    for (u32 i = 0; i < TEXT_COLUMNS; i++)
+-    {
+-        chars[i] = ' ';
+-        palettes[i] = PALETTE_WHITE;
+-    }
+-}
+-
+-// The header shows the title, or the name of the open folder, and the position of the cursor in the list.
+-static void composeHeader(char* chars, u8* palettes)
+-{
+-    u32 titleEnd = TEXT_COLUMNS;
+-    u32 entryCount = getEntryCount();
+-    if (entryCount != 0)
+-    {
+-        char position[12];
+-        u32 length = formatNumber(position, sCursor + 1);
+-        position[length++] = '/';
+-        length += formatNumber(&position[length], entryCount);
+-        titleEnd = TEXT_COLUMNS - length - 1;
+-        putString(chars, palettes, titleEnd + 1, position, length, PALETTE_GRAY);
+-    }
+-    if (statesPage_isOpen()) // DSInGameMenu
+-        putString(chars, palettes, 1, "Save States", titleEnd - 1, PALETTE_YELLOW);
+-    else if (sInFolder)
+-        putString(chars, palettes, 1, sFolderName, titleEnd - 1, PALETTE_CYAN);
+-    else
+-        putString(chars, palettes, 1, "Cheat Menu", titleEnd - 1, PALETTE_YELLOW);
+-}
+-
+-// The status row shows the current message, or else the signature.
+-static void composeStatus(char* chars, u8* palettes)
+-{
+-    if (sMessage)
+-    {
+-        putString(chars, palettes, 1, sMessage, TEXT_COLUMNS - 1, PALETTE_YELLOW);
+-        return;
+-    }
+-    if (statesPage_composeStatus(chars, palettes)) // DSInGameMenu
+-        return;
+-    static const char sSignature[] = "By Esentasse";
+-    putString(chars, palettes, TEXT_COLUMNS - (sizeof(sSignature) - 1), sSignature, sizeof(sSignature) - 1,
+-        PALETTE_SIGNATURE);
+-}
+-
+-// Composes the row of the given entry of the list, which must be in sRows. Returns the horizontal shift of the row in
+-// pixels.
+-static u32 composeListRow(u32 entry, char* chars, u8* palettes)
+-{
+-    const row_t* row = &sRows[entry - sRowsFirst];
+-    bool selected = entry == sCursor;
+-    u32 shift = getEntryShift(entry);
+-    const char* name = row->name;
+-    u32 nameLength = getVisibleNameLength(selected || shift != 0);
+-    if (selected)
+-    {
+-        putString(chars, palettes, 0, ">", 1, PALETTE_YELLOW);
+-        name = &sSelectedName[sMarqueeOffset];
+-    }
+-    if (statesPage_isOpen()) // DSInGameMenu
+-        statesPage_composeRow(row, name, nameLength, chars, palettes);
+-    else if (row->type == ENTRY_FOLDER)
+-    {
+-        putString(chars, palettes, 1, "[+]", 3, row->enabledInFolder ? PALETTE_GREEN : PALETTE_GRAY);
+-        putString(chars, palettes, NAME_COLUMN, name, nameLength, PALETTE_CYAN);
+-    }
+-    else
+-    {
+-        bool enabled = isEnabled(row->item);
+-        putString(chars, palettes, 1, enabled ? "ON" : "OFF", 3, enabled ? PALETTE_GREEN : PALETTE_RED);
+-        putString(chars, palettes, NAME_COLUMN, name, nameLength, PALETTE_WHITE);
+-    }
+-    return shift;
+-}
+-
+-// Composes the given text row, except for the rows of the list.
+-static void composeRow(u32 row, char* chars, u8* palettes)
+-{
+-    clearRow(chars, palettes);
+-    if (sDescriptionOpen)
+-    {
+-        if (row == 0)
+-            putString(chars, palettes, 1, "Description", TEXT_COLUMNS - 1, PALETTE_YELLOW);
+-        else if (row == 1)
+-            putString(chars, palettes, 0, &sSelectedName[sMarqueeOffset], TEXT_COLUMNS, PALETTE_CYAN);
+-        else if (row == 2)
+-            putLine(chars, palettes);
+-        else if (row >= DESCRIPTION_FIRST_ROW)
+-            putString(chars, palettes, 0, sDescriptionRows[row - DESCRIPTION_FIRST_ROW], TEXT_COLUMNS, PALETTE_WHITE);
+-        return;
+-    }
+-    if (row == 0)
+-        composeHeader(chars, palettes);
+-    else if (row == 1)
+-        putLine(chars, palettes);
+-    else if (row == STATUS_ROW)
+-        composeStatus(chars, palettes);
+-}
+-
+-// Writes a composed text row to the 32 sprites starting at firstSprite, at the given height and horizontal shift.
+-static void writeRow(const char* chars, const u8* palettes, u32 y, u32 shift, u32 firstSprite)
+-{
+-    vu16* oam = &OAM_SUB[firstSprite * 4];
+-    for (u32 column = 0; column < TEXT_COLUMNS; column++, oam += 4)
+-    {
+-        u32 glyph = (u8)chars[column];
+-        if (glyph == ' ')
+-        {
+-            oam[0] = OBJ_DISABLED;
+-            continue;
+-        }
+-        u32 tile;
+-        if (glyph == LINE_CHAR)
+-            tile = LINE_TILE;
+-        else if (glyph < FIRST_GLYPH || glyph >= FIRST_GLYPH + GLYPH_COUNT)
+-            tile = '?' - FIRST_GLYPH;
+-        else
+-            tile = glyph - FIRST_GLYPH;
+-        oam[1] = column * 8 + shift; // 8x8
+-        oam[2] = tile | (palettes[column] << 12);
+-        oam[0] = y; // square, 16 colors
+-    }
+-}
+-
+-static void drawTextRow(u32 row, u32 firstSprite)
+-{
+-    char chars[TEXT_COLUMNS];
+-    u8 palettes[TEXT_COLUMNS];
+-    composeRow(row, chars, palettes);
+-    writeRow(chars, palettes, row * 8, 0, firstSprite);
+-}
+-
+-static void drawListRow(u32 entry, u32 y, u32 firstSprite)
+-{
+-    char chars[TEXT_COLUMNS];
+-    u8 palettes[TEXT_COLUMNS];
+-    clearRow(chars, palettes);
+-    u32 shift = composeListRow(entry, chars, palettes);
+-    writeRow(chars, palettes, y, shift, firstSprite);
+-}
+-
+-static void hideSprites(u32 firstSprite, u32 count)
+-{
+-    for (u32 i = 0; i < count; i++)
+-        OAM_SUB[(firstSprite + i) * 4] = OBJ_DISABLED;
+-}
+-
+-// Places the selection bar behind the selected row of the list, or hides it.
+-static void drawBar(void)
+-{
+-    bool visible = !sDescriptionOpen && getEntryCount() != 0;
+-    for (u32 i = 0; i < WIDE_SPRITES_PER_ROW; i++)
+-        OAM_SUB[(BAR_SPRITES + i) * 4] = visible ? sBarY | OBJ_WIDE : OBJ_DISABLED;
+-}
+-
+-static void drawScrollbar(void)
+-{
+-    bool visible = !sDescriptionOpen && hasScrollbar();
+-    OAM_SUB[THUMB_SPRITE * 4] = visible ? sThumbY | OBJ_TALL : OBJ_DISABLED;
+-    for (u32 i = 0; i < SCROLLBAR_TRACK_SPRITES; i++)
+-    {
+-        // DSInGameMenu: all attributes, since the Save States page uses the first sprite for its thumbnail.
+-        vu16* track = &OAM_SUB[(TRACK_SPRITES + i) * 4];
+-        track[0] = visible ? (LIST_FIRST_ROW * 8 + i * 32) | OBJ_TALL : OBJ_DISABLED;
+-        track[1] = SCROLLBAR_X | OBJ_SIZE_8X32;
+-        track[2] = TRACK_TILE | (PALETTE_SIGNATURE << 12);
+-    }
+-    statesPage_drawThumbnail(); // DSInGameMenu
+-}
+-
+-// Waits until the given line is displayed, after the end of vblank.
+-static void waitForLine(u32 line)
+-{
+-    while (REG_VCOUNT >= 192);
+-    while (REG_VCOUNT < line);
+-}
+-
+-// Draws one frame of the menu. Must be called in vblank.
+-//
+-// Rows 1 and 23 use the front sprites: row 1 is written in vblank and row 23 once row 22 is displayed. Row 0 uses the
+-// first set of text sprites, and the rows in between use the two sets alternately, starting with the second. The first
+-// of them is written in vblank, each next one as soon as the row before the previous one, which used the same set, has
+-// been displayed. Writing a row takes less than 8 lines.
+-static void drawFrame(void)
+-{
+-    if (statesPage_drawFrame()) // DSInGameMenu: the menu on the canvas
++        text_draw(&sMenu);
+         return;
+-    drawBar();
+-    drawScrollbar();
+-    drawTextRow(1, FRONT_SPRITES);
+-    drawTextRow(0, TEXT_SPRITES);
+-    // The second set may still hold a row of the previous frame.
+-    hideSprites(TEXT_SPRITES + TEXT_COLUMNS, TEXT_COLUMNS);
+-    u32 set = 1;
+-    bool first = true;
+-    if (sDescriptionOpen)
+-    {
+-        for (u32 row = 2; row < STATUS_ROW; row++, set ^= 1)
+-        {
+-            if (!first)
+-                waitForLine(row * 8 - 8);
+-            first = false;
+-            drawTextRow(row, TEXT_SPRITES + set * TEXT_COLUMNS);
+-        }
+-    }
+-    else
+-    {
+-        int entryCount = getEntryCount();
+-        for (int i = -1; i <= LIST_VISIBLE_ROWS; i++)
+-        {
+-            int y = (LIST_FIRST_ROW + i) * 8 + sScrollOffset;
+-            int entry = (int)sListTop + i;
+-            // Skip the rows that are completely behind rows 1 and 23.
+-            if (y <= (LIST_FIRST_ROW - 1) * 8 || y >= STATUS_ROW * 8 || entry < 0 || entry >= entryCount)
+-                continue;
+-            if (!first)
+-                waitForLine(y - 8);
+-            first = false;
+-            drawListRow(entry, y, TEXT_SPRITES + set * TEXT_COLUMNS);
+-            set ^= 1;
+-        }
+-        statesPage_drawPanel(&first, &set); // DSInGameMenu
+     }
+-    waitForLine((STATUS_ROW - 1) * 8);
+-    drawTextRow(STATUS_ROW, FRONT_SPRITES);
++    if (!before || before->page != sMenu.page)
++        readStrip();
++    menu_skin_t skin;
++    skin.tiny = &sTiny;
++    skin.small = &sSmall;
++    skin.wood = cheatmenu_wood;
++    skin.strip = NULL;
++    draw_menu(&sScreen, &skin, &sMenu, before);
+ }
+ 
+-// ---- Sub engine ----
+-
+-// Converts the 1bpp glyphs to 4bpp tiles and creates the other tiles of the menu.
+-static void uploadTiles(void)
+-{
+-    vu32* dst = VRAM_SUB_OBJ;
+-    for (u32 i = 0; i < GLYPH_COUNT * 8; i++)
+-    {
+-        u32 bits = sFont[i];
+-        u32 line = 0;
+-        for (u32 x = 0; x < 8; x++)
+-            line |= ((bits >> x) & 1) << (x * 4);
+-        dst[i] = line;
+-    }
+-    for (u32 i = 0; i < 4 * 8; i++)
+-        dst[BAR_TILE * 8 + i] = 0x11111111;
+-    for (u32 y = 0; y < 8; y++)
+-        dst[LINE_TILE * 8 + y] = y == 3 ? 0x11111111 : 0; // at the height of '-'
+-    // The track is a line in the middle of the column; the thumb is 3 pixels wide with rounded ends.
+-    for (u32 y = 0; y < 32; y++)
+-        dst[TRACK_TILE * 8 + y] = 0x00010000;
+-    for (u32 y = 0; y < THUMB_HEIGHT; y++)
+-        dst[THUMB_TILE * 8 + y] = y == 0 || y == THUMB_HEIGHT - 1 ? 0x00010000 : 0x00111000;
+-}
+-
+-static void saveSubEngineState(void)
++static void beginScreen(void)
+ {
+     sSaved.powCnt = REG_POWCNT;
+     sSaved.dispCnt = REG_DISPCNT_SUB;
+@@ -1497,33 +217,24 @@ static void saveSubEngineState(void)
+     sSaved.backdrop = PALETTE_BG_SUB[0];
+     sSaved.vramCntD = REG_VRAMCNT_D;
+     sSaved.vramCntI = REG_VRAMCNT_I;
+-    for (u32 i = 0; i < PALETTE_COUNT; i++)
+-        sSaved.objPalette[i] = PALETTE_OBJ_SUB[i * 16 + 1];
+-    for (u32 i = 0; i < OAM_ENTRY_COUNT; i++)
+-    {
+-        for (u32 j = 0; j < 3; j++)
+-            sSaved.oam[i][j] = OAM_SUB[i * 4 + j];
+-    }
+-    REG_VRAMCNT_I = VRAMCNT_LCDC;
+-    copyWords(sSaved.tileVram, VRAM_LCDC_I, STATES_PAGE_SAVED_VRAM_SIZE); // DSInGameMenu
+-    statesPage_saveSubEngine(); // DSInGameMenu
++    REG_DISPCNT_SUB = DISPCNT_FORCED_BLANK;
++    REG_POWCNT = sSaved.powCnt | POWCNT_LCD | POWCNT_2D_SUB | POWCNT_MAIN_ON_TOP;
++    REG_BLDCNT_SUB = 0;
++    REG_MASTER_BRIGHT_SUB = 0;
++    PALETTE_BG_SUB[0] = 0;
++    canvas_begin();
++    if (!sCanvas)
++        text_begin();
+ }
+ 
+-static void restoreSubEngineState(void)
++static void endScreen(void)
+ {
+     REG_DISPCNT_SUB = DISPCNT_FORCED_BLANK;
+-    REG_VRAMCNT_I = VRAMCNT_LCDC;
+-    copyWords(VRAM_LCDC_I, sSaved.tileVram, STATES_PAGE_SAVED_VRAM_SIZE); // DSInGameMenu
+-    statesPage_restoreSubEngine(); // DSInGameMenu
++    if (!sCanvas)
++        text_end();
++    canvas_end();
+     REG_VRAMCNT_I = sSaved.vramCntI;
+     REG_VRAMCNT_D = sSaved.vramCntD;
+-    for (u32 i = 0; i < OAM_ENTRY_COUNT; i++)
+-    {
+-        for (u32 j = 0; j < 3; j++)
+-            OAM_SUB[i * 4 + j] = sSaved.oam[i][j];
+-    }
+-    for (u32 i = 0; i < PALETTE_COUNT; i++)
+-        PALETTE_OBJ_SUB[i * 16 + 1] = sSaved.objPalette[i];
+     PALETTE_BG_SUB[0] = sSaved.backdrop;
+     REG_MASTER_BRIGHT_SUB = sSaved.masterBright;
+     REG_BLDCNT_SUB = sSaved.bldCnt;
+@@ -1531,211 +242,65 @@ static void restoreSubEngineState(void)
+     REG_DISPCNT_SUB = sSaved.dispCnt;
+ }
+ 
+-// Prepares the sub engine for the menu: VRAM bank I holds the sprite tiles, and the sprites that keep their tile and
+-// position (masks, selection bar and scrollbar) are set up. The display stays off until the menu turns it on.
+-static void setupSubEngine(void)
+-{
+-    REG_DISPCNT_SUB = DISPCNT_FORCED_BLANK;
+-    REG_POWCNT = sSaved.powCnt | POWCNT_LCD | POWCNT_2D_SUB;
+-    // Bank D mapped to sub engine sprites would overlap with bank I.
+-    if ((sSaved.vramCntD & 0x87) == VRAMCNT_D_SUB_OBJ)
+-        REG_VRAMCNT_D = VRAMCNT_LCDC;
+-    REG_VRAMCNT_I = VRAMCNT_I_SUB_OBJ;
+-    REG_BLDCNT_SUB = 0;
+-    REG_MASTER_BRIGHT_SUB = 0;
+-    PALETTE_BG_SUB[0] = BACKDROP_COLOR;
+-    for (u32 i = 0; i < PALETTE_COUNT; i++)
+-        PALETTE_OBJ_SUB[i * 16 + 1] = sPaletteColors[i];
+-    uploadTiles();
+-    statesPage_setupSubEngine(); // DSInGameMenu
+-    hideSprites(0, OAM_ENTRY_COUNT);
+-    for (u32 i = 0; i < WIDE_SPRITES_PER_ROW; i++)
+-    {
+-        vu16* mask = &OAM_SUB[(MASK_SPRITES + i) * 4];
+-        mask[0] = 8 | OBJ_WIDE; // row 1
+-        mask[1] = i * 32 | OBJ_WIDE;
+-        mask[2] = BAR_TILE | (PALETTE_MASK << 12);
+-        mask += WIDE_SPRITES_PER_ROW * 4;
+-        mask[0] = STATUS_ROW * 8 | OBJ_WIDE;
+-        mask[1] = i * 32 | OBJ_WIDE;
+-        mask[2] = BAR_TILE | (PALETTE_MASK << 12);
+-        vu16* bar = &OAM_SUB[(BAR_SPRITES + i) * 4];
+-        bar[1] = i * 32 | OBJ_WIDE;
+-        bar[2] = BAR_TILE | (PALETTE_BAR << 12);
+-    }
+-    OAM_SUB[THUMB_SPRITE * 4 + 1] = SCROLLBAR_X; // 8x16
+-    OAM_SUB[THUMB_SPRITE * 4 + 2] = THUMB_TILE | (PALETTE_GRAY << 12);
+-    for (u32 i = 0; i < SCROLLBAR_TRACK_SPRITES; i++)
+-    {
+-        OAM_SUB[(TRACK_SPRITES + i) * 4 + 1] = SCROLLBAR_X | OBJ_SIZE_8X32;
+-        OAM_SUB[(TRACK_SPRITES + i) * 4 + 2] = TRACK_TILE | (PALETTE_SIGNATURE << 12);
+-    }
+-}
+-
+-// ---- Main loop ----
+-
+-// Advances the animations by one frame and draws the menu in the next vblank. Also used by the loops that wait for
+-// something, so that the menu stays on screen.
+-static void presentFrame(void)
+-{
+-    updateMarquee();
+-    updateSelectionAnimation();
+-    if (sMessageTimer != 0 && --sMessageTimer == 0)
+-        sMessage = 0;
+-    // The previous frame was drawn until the last lines before vblank, so this is the next vblank. Not waiting for its
+-    // start avoids losing a frame when the work for this frame took a few lines.
+-    while (REG_VCOUNT < 192 || REG_VCOUNT > 262 - VBLANK_DRAW_LINES);
+-    drawFrame();
+-}
+-
+-// Shows a message until it disappears. Used after the menu was closed, when there is nothing left to do.
+-static void showMessageAndWait(const char* message)
+-{
+-    showMessage(message);
+-    while (sMessageTimer != 0)
+-        presentFrame();
+-}
+-
+-// Returns the direction keys to act on in this frame: the ones just pressed and, while they are held, the held ones
+-// after REPEAT_DELAY frames and then every REPEAT_RATE frames. Keys that were already held when the menu opened do not
+-// repeat until they are pressed again.
+-static u32 getRepeatedDirections(u32 keys, u32 pressed)
++static menu_action_t chooseAction(void)
+ {
+-    if (pressed & KEY_DIRECTIONS)
++    u32 last = 0;
++    for (u32 frame = 1;; frame++)
+     {
+-        sRepeatTimer = REPEAT_DELAY;
+-        return pressed & KEY_DIRECTIONS;
++        waitVBlank();
++        u32 keys = readKeys();
++        sBefore = sMenu;
++        if (frame == STATUS_FRAMES)
++        {
++            frame = 0;
++            readStatus(&sMenu.status);
++        }
++        menu_action_t action = menu_keys(&sMenu, keys, keys & ~last);
++        last = keys;
++        if (action == MENU_REDRAW || (action == MENU_NOTHING && !same_status(&sMenu.status, &sBefore.status)))
++            draw(&sBefore);
++        else if (action != MENU_NOTHING)
++            return action;
+     }
+-    u32 held = keys & KEY_DIRECTIONS;
+-    if (held == 0 || sRepeatTimer == 0 || --sRepeatTimer != 0)
+-        return 0;
+-    sRepeatTimer = REPEAT_RATE;
+-    return held;
+ }
+ 
+-// Handles the keys in the list. Returns false when the menu is to be closed.
+-static bool handleListKeys(u32 keys, u32 pressed)
++static u32 requestFor(menu_action_t action)
+ {
+-    bool close;
+-    if (statesPage_handleKeys(keys, pressed, &close)) // DSInGameMenu
+-        return !close;
+-    if (pressed & KEY_SELECT)
+-    {
+-        openDescription();
+-        return true;
+-    }
+-    if (pressed & KEY_B)
+-    {
+-        if (!sInFolder)
+-            return false;
+-        closeFolder();
+-        return true;
+-    }
+-
+-    u32 directions = getRepeatedDirections(keys, pressed);
+-    if (directions & KEY_LEFT)
+-        moveCursor(-LIST_VISIBLE_ROWS);
+-    else if (directions & KEY_RIGHT)
+-        moveCursor(LIST_VISIBLE_ROWS);
+-    else if (directions & KEY_UP)
+-        moveCursor(-1);
+-    else if (directions & KEY_DOWN)
+-        moveCursor(1);
+-
+-    if (pressed & KEY_A)
+-        toggleEntry();
+-    else if (pressed & KEY_START)
+-        disableAll();
+-    return true;
++    if (action == MENU_SAVE)
++        return RTS_MENU_REQUEST_SAVE;
++    if (action == MENU_LOAD)
++        return RTS_MENU_REQUEST_LOAD;
++    if (action == MENU_RESET)
++        return RTS_MENU_REQUEST_RESET;
++    return action == MENU_QUIT ? RTS_MENU_REQUEST_QUIT : RTS_MENU_REQUEST_NONE;
+ }
+ 
+-// Applies the changes and saves the persistent data. Then waits until all keys are released, so that the game does
+-// not react to them.
+-static void finishMenu(void)
++u32 cheatmenu_main(cheat_menu_resident_t* resident, u32 numberOfCheats)
+ {
+-    u32 rootCursor = sInFolder ? sRootCursor : sCursor;
+-    u32 rootTop = sInFolder ? sRootTop : sListTop;
+-    statesPage_finish(&rootCursor, &rootTop); // DSInGameMenu
+-    bool moved = rootCursor != sData->rootCursor || rootTop != sData->rootTop;
+-    sData->rootCursor = rootCursor;
+-    sData->rootTop = rootTop;
+-    if (sChanged)
+-    {
+-        sMessage = "Applying cheats...";
+-        sMessageTimer = 0;
+-        presentFrame();
+-        sDatabaseError = false;
+-        bool allFit = updateActiveCheats();
+-        sMessage = 0;
+-        if (sDatabaseError)
+-            showMessageAndWait("Error reading usrcheat.dat");
+-        else if (!allFit)
+-            showMessageAndWait("Too many cheats on, some skipped");
+-    }
+-    if ((sChanged || moved) && !savePersistentData())
+-        showMessageAndWait("Error writing to the sd card");
+-    while (readKeys() != 0)
+-        presentFrame();
+-}
++    sResident = resident;
++    sScreen = (canvas_t){ (u16*)CANVAS, SCREEN_W, SCREEN_H };
++    font_open(&sTiny, cheatmenu_tinyFont, cheatmenu_tinyFontEnd - cheatmenu_tinyFont);
++    font_open(&sSmall, cheatmenu_smallFont, cheatmenu_smallFontEnd - cheatmenu_smallFont);
+ 
+-static void runMenu(void)
+-{
+     waitVBlank();
+-    saveSubEngineState();
+-    setupSubEngine();
+-    REG_DISPCNT_SUB = DISPCNT_MENU;
+-
+-    sCursor = sData->rootCursor;
+-    sListTop = sData->rootTop;
+-    setCursor(sCursor);
+-    resetSelectionAnimation();
+-    if (sData->blockSize == 0)
+-        showMessage("Game not found in usrcheat.dat");
+-    statesPage_open(); // DSInGameMenu
+-
+-    u32 previousKeys = readKeys();
+-    while (true)
+-    {
+-        if (!sDescriptionOpen)
+-        {
+-            updateRows();
+-            updateSelectedName();
+-        }
+-        statesPage_update(); // DSInGameMenu
+-        if (sDatabaseError)
+-        {
+-            showMessage("Error reading usrcheat.dat");
+-            sDatabaseError = false;
+-        }
+-        presentFrame();
+-
+-        u32 keys = readKeys();
+-        u32 pressed = keys & ~previousKeys;
+-        previousKeys = keys;
+-        if (sDescriptionOpen)
+-        {
+-            if (pressed & (KEY_B | KEY_SELECT))
+-                closeDescription();
+-        }
+-        else if (!handleListKeys(keys, pressed))
+-        {
+-            break;
+-        }
+-    }
+-
+-    finishMenu();
++    beginScreen();
++    bool states = resident->saveStates.stateRunCount != 0 && (REG_SCFG_EXT >> 14 & 3) < 2;
++    menu_open(&sMenu, states, false);
++    readStatus(&sMenu.status);
++    for (u32 i = 0; states && i < MENU_SLOTS; i++)
++        readSlot(i);
++    if (resident->saveStates.slot < MENU_SLOTS)
++        sMenu.slot = resident->saveStates.slot;
++    draw(NULL);
+     waitVBlank();
+-    restoreSubEngineState();
+-}
++    REG_DISPCNT_SUB = sCanvas ? canvas_getDispcnt(DISPCNT_NORMAL) : DISPCNT_TEXT;
+ 
+-u32 cheatmenu_main(cheat_menu_resident_t* resident, u32 numberOfCheats)
+-{
+-    sResident = resident;
+-    sData = (cheat_menu_data_t*)((u8*)&cheatmenu_header + cheatmenu_header.dataOffset);
+-    sNumberOfCheats = numberOfCheats;
+-    runMenu();
+-    return sNumberOfCheats;
++    menu_action_t action = chooseAction();
++    resident->saveStates.slot = sMenu.slot;
++    resident->saveStates.menuRequest = requestFor(action);
++    while (readKeys() != 0)
++        waitVBlank();
++    waitVBlank();
++    endScreen();
++    return numberOfCheats;
+ }
+-
+-// DSInGameMenu: the Save States page.
+-#include "../savestates/menu/statesPage.c"
+diff --git a/source/menu/entry.s b/source/menu/entry.s
+index 9842fbb..fd46545 100644
+--- a/source/menu/entry.s
++++ b/source/menu/entry.s
+@@ -65,6 +65,21 @@ cheatmenu_invalidateDataCache:
+     blo 1b
+     bx lr
+ 
++.section ".rodata.cheatmenu_skin", "a"
++.balign 4
++.global cheatmenu_tinyFont, cheatmenu_tinyFontEnd, cheatmenu_smallFont, cheatmenu_smallFontEnd, cheatmenu_wood
++.hidden cheatmenu_tinyFont, cheatmenu_tinyFontEnd, cheatmenu_smallFont, cheatmenu_smallFontEnd, cheatmenu_wood
++cheatmenu_tinyFont:
++    .incbin "skin/menu_tiny.bin"
++cheatmenu_tinyFontEnd:
++.balign 4
++cheatmenu_smallFont:
++    .incbin "skin/menu_small.bin"
++cheatmenu_smallFontEnd:
++.balign 4
++cheatmenu_wood:
++    .incbin "skin/menu_wood.bin"
++
+ .section ".bss.cheatmenu_stack", "aw", %nobits
+ .balign 8
+     .space 3072
+diff --git a/source/menu/runtime.c b/source/menu/runtime.c
+new file mode 100644
+index 0000000..734f160
+--- /dev/null
++++ b/source/menu/runtime.c
+@@ -0,0 +1,88 @@
++void* memset(void* dst, int value, size_t count)
++{
++    u8* d = (u8*)dst;
++    while (count--)
++        *d++ = (u8)value;
++    return dst;
++}
++
++void* memcpy(void* dst, const void* src, size_t count)
++{
++    u8* d = (u8*)dst;
++    const u8* s = (const u8*)src;
++    while (count--)
++        *d++ = *s++;
++    return dst;
++}
++
++size_t strlen(const char* text)
++{
++    size_t length = 0;
++    while (text[length])
++        length++;
++    return length;
++}
++
++void* memchr(const void* data, int value, size_t count)
++{
++    for (const u8* at = (const u8*)data; count--; at++)
++        if (*at == (u8)value)
++            return (void*)at;
++    return NULL;
++}
++
++char* strchr(const char* text, int value)
++{
++    for (; *text != (char)value; text++)
++        if (*text == 0)
++            return NULL;
++    return (char*)text;
++}
++
++int memcmp(const void* a, const void* b, size_t count)
++{
++    const u8* x = (const u8*)a;
++    const u8* y = (const u8*)b;
++    for (; count--; x++, y++)
++        if (*x != *y)
++            return *x - *y;
++    return 0;
++}
++
++__attribute__((used)) u64 __aeabi_uidivmod(u32 number, u32 divisor)
++{
++    u32 quotient = 0;
++    u32 rest = 0;
++    for (int bit = 31; bit >= 0; bit--)
++    {
++        rest = rest << 1 | (number >> bit & 1);
++        if (rest >= divisor)
++        {
++            rest -= divisor;
++            quotient |= 1u << bit;
++        }
++    }
++    return (u64)rest << 32 | quotient;
++}
++
++__attribute__((used)) u32 __aeabi_uidiv(u32 number, u32 divisor)
++{
++    return (u32)__aeabi_uidivmod(number, divisor);
++}
++
++__attribute__((used)) u64 __aeabi_idivmod(s32 number, s32 divisor)
++{
++    u64 result = __aeabi_uidivmod(number < 0 ? -number : number, divisor < 0 ? -divisor : divisor);
++    s32 quotient = (s32)(u32)result;
++    s32 rest = (s32)(result >> 32);
++    if ((number < 0) != (divisor < 0))
++        quotient = -quotient;
++    if (number < 0)
++        rest = -rest;
++    return (u64)(u32)rest << 32 | (u32)quotient;
++}
++
++__attribute__((used)) s32 __aeabi_idiv(s32 number, s32 divisor)
++{
++    return (s32)(u32)__aeabi_idivmod(number, divisor);
++}
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
-index 39acd8d..efb546e 100644
+index 39acd8d..a15d9e0 100644
 --- a/source/savestates/common/SaveStates.h
 +++ b/source/savestates/common/SaveStates.h
 @@ -18,8 +18,8 @@
@@ -216,7 +2286,34 @@ index 39acd8d..efb546e 100644
  #define RTS_STATE_EXTENSION             ".rts"
  /// @brief Number of slots in the state file of a game.
  #define RTS_STATE_SLOTS                 4
-@@ -200,7 +200,7 @@ typedef struct
+@@ -41,6 +41,8 @@
+ #define RTS_VRAM_BANK_COUNT             9
+ #define RTS_RAM_ADDRESS                 0x02000000
+ #define RTS_RAM_SIZE                    0x400000
++#define RTS_CARD_FILES_START            0x023FF800
++#define RTS_CARD_FILES_END              0x023FFA80
+ /// @brief The shared WRAM (when mapped to the arm7) and the arm7 WRAM.
+ #define RTS_ARM7_WRAM_ADDRESS           0x037F8000
+ #define RTS_ARM7_WRAM_SIZE              0x18000
+@@ -181,10 +183,14 @@ typedef struct
+ #define RTS_MENU_REQUEST_NONE           0
+ #define RTS_MENU_REQUEST_SAVE           1
+ #define RTS_MENU_REQUEST_LOAD           2
++#define RTS_MENU_REQUEST_RESET          3
++#define RTS_MENU_REQUEST_QUIT           4
++#define RTS_BATTERY_VALID               (1u << 31)
++#define RTS_BATTERY_CHARGING            (1 << 7)
++#define RTS_BATTERY_LEVEL               0xF
++#define RTS_KEY_X                       (1 << 0)
++#define RTS_KEY_Y                       (1 << 1)
+ 
+-/// @brief Pages of the menu (rts_resident_t::menuPage).
+-#define RTS_MENU_PAGE_STATES            0
+-#define RTS_MENU_PAGE_CHEATS            1
+ 
+ /// @brief The cheat list always starts with the marker cheat. Its last instruction is a C2 opcode (execute the code that
+ ///        follows, here 8 bytes of ARM code), which the arm7 cheat engine of Pico Loader runs on every arm7 vblank.
+@@ -200,12 +206,11 @@ typedef struct
  #define RTS_PAUSED_CHEATS               1
  
  /// @brief The file where the menu keeps the VRAM bank that it borrows to draw on (see savestates/menu/canvas.c).
@@ -225,33 +2322,1816 @@ index 39acd8d..efb546e 100644
  #define RTS_MENU_SWAP_PATH              RTS_MENU_DIRECTORY "/vram.bin"
  #define RTS_MENU_SWAP_SIZE              0x20000 // VRAM bank C
  
+-/// @brief The screens that a save or load shows, prepared by the parasite with the colors of the theme (see
+-///        savestates/parasite/screens.cpp): a header sector (rts_screens_header_t), then RTS_SCREEN_COUNT images of
++/// @brief The screens that a save or load shows: a header sector (rts_screens_header_t), then RTS_SCREEN_COUNT images of
+ ///        256x192 pixels of 15-bit color with bit 15 set, row by row, of RTS_SCREEN_SECTORS sectors each.
+ #define RTS_MENU_SCREENS_PATH           RTS_MENU_DIRECTORY "/screens.bin"
+ #define RTS_SCREEN_SAVING               0
+@@ -220,9 +225,11 @@ typedef struct
+ #define RTS_SCREEN_LOAD_BROKEN          9 // reading failed after the memory of the game was overwritten
+ #define RTS_SCREEN_COUNT                10
+ #define RTS_SCREEN_SECTORS              (256 * 192 * 2 / 512)
+-#define RTS_SCREENS_SECTORS             (1 + RTS_SCREEN_COUNT * RTS_SCREEN_SECTORS)
++#define RTS_STRIP_SECTOR                (1 + RTS_SCREEN_COUNT * RTS_SCREEN_SECTORS)
++#define RTS_STRIP_SECTORS               23
++#define RTS_SCREENS_SECTORS             (RTS_STRIP_SECTOR + RTS_STRIP_SECTORS)
+ #define RTS_SCREENS_MAGIC               0x4E524353 // "SCRN"
+-#define RTS_SCREENS_VERSION             2
++#define RTS_SCREENS_VERSION             3
+ #define RTS_MENU_MAX_FILE_RUNS          4
+ 
+ /// @brief Colors of the menu (rts_resident_t::menuColors), from the theme of Pico Launcher: 15-bit, with bit 15 set
+@@ -274,7 +281,9 @@ typedef struct __attribute__((aligned(32)))
+     ///        read the clock (written by the arm7).
+     volatile u32 date;
+     volatile u32 time;
+-    u32 padding1[5];
++    volatile u32 battery;
++    volatile u32 keysXY;
++    u32 padding1[3];
+     /// @brief Messages to the arm9 that the arm7 part sends when it continues (written by the arm9).
+     volatile u32 arm9FifoCount;
+     volatile u32 arm9Fifo[RTS_FIFO_WORDS];
+@@ -285,19 +294,16 @@ typedef struct __attribute__((aligned(32)))
+     u32 slot;
+     /// @brief RTS_MENU_REQUEST_*, set by the menu when it closes.
+     u32 menuRequest;
+-    /// @brief RTS_MENU_PAGE_*, the page of the menu that was open last.
+-    u32 menuPage;
+     /// @brief Whether the arm7 side is paused while the menu is open (set by the resident part).
+     u32 menuArm7Paused;
+-    u32 padding3[3];
++    u32 padding3[4];
+     /// @brief The sectors of the screens of a save or load, or 0 runs if there are none (set by the parasite).
+     u32 screensRunCount;
+     rts_sector_run_t screensRuns[RTS_MENU_MAX_FILE_RUNS];
+     /// @brief The sectors of the VRAM file of the menu, or 0 runs if there is none (set by the parasite).
+     u32 swapRunCount;
+     rts_sector_run_t swapRuns[RTS_MENU_MAX_FILE_RUNS];
+-    /// @brief The colors of the menu, RTS_MENU_COLOR_* (set by the parasite).
+-    u16 menuColors[RTS_MENU_COLOR_COUNT];
++    u32 padding4[6];
+ } rts_resident_t;
+ 
+ /// @brief Header at the start of the arm7 part of the save states (resident7), a position-independent blob in the
+diff --git a/source/savestates/menu/canvas.c b/source/savestates/menu/canvas.c
+index 3f433b8..c02e603 100644
+--- a/source/savestates/menu/canvas.c
++++ b/source/savestates/menu/canvas.c
+@@ -1,4 +1,4 @@
+-// The canvas of the in-game menu, part of the Save States page module (included by statesPage.c).
++// The canvas of the in-game menu.
+ //
+ // The interface of the menu (ui.c) is drawn into a direct-color bitmap on BG3 of the sub engine, in VRAM bank C:
+ // 256x192 pixels of 15-bit color, with bit 15 set for the pixels that are shown. The bank is 128 KB; the 32 KB after
 diff --git a/source/savestates/menu/statesPage.c b/source/savestates/menu/statesPage.c
-index 0e65c2a..6562f26 100644
+deleted file mode 100644
+index 0e65c2a..0000000
 --- a/source/savestates/menu/statesPage.c
-+++ b/source/savestates/menu/statesPage.c
-@@ -16,7 +16,7 @@
- #include "../common/stateFile.h"
- #include "canvas.c"
- 
++++ /dev/null
+@@ -1,658 +0,0 @@
+-// Save states of DSInGameMenu: the Save States page of the in-game menu. This file is included at the end of
+-// menu/cheatMenu.c (see statesPage.h).
+-//
+-// The page lists the slots of the state file of the game. L and R switch between the Save States page and the cheats.
+-// Left and Right choose between saving and loading, and A does it for the selected slot after a second A to confirm
+-// (when it overwrites a slot or loads one). The menu cannot do it itself, since its image takes the place of the
+-// game's code: it closes and the resident part does it (rts_resident_t::menuRequest). The selected slot is also the one
+-// of the save and load combinations.
+-//
+-// Each slot shows the date of its save (from the clock, read by the arm7 part) and its number. Below the slots, a
+-// panel shows the selected slot: on the left its thumbnail, on the right the full date, how long ago it was saved and
+-// the number of the save, or why it cannot be loaded. The thumbnail is shown twice as large: a 64x64 bitmap sprite (of
+-// which the thumbnail fills the first 48 rows) after the tiles in VRAM bank I, with rotation/scaling parameters 0,
+-// which are in attribute 3 of the first four sprites.
+-
+-#include "../common/stateFile.h"
+-#include "canvas.c"
+-
 -#define REG_SCFG_ROM            (*(vu16*)0x04004000)
-+#define REG_SCFG_EXT            (*(vu32*)0x04004008)
- // The game code in the copy of the cartridge header that the SDK keeps in main memory in DS mode.
- #define ROM_HEADER_GAME_CODE    (*(vu32*)0x023FFE0C)
- 
-@@ -97,7 +97,7 @@ static bool readStateSector(u32 sector)
- static void readSlots(void)
- {
-     sNewestSlot = RTS_STATE_SLOTS;
+-// The game code in the copy of the cartridge header that the SDK keeps in main memory in DS mode.
+-#define ROM_HEADER_GAME_CODE    (*(vu32*)0x023FFE0C)
+-
+-#define OBJ_AFFINE              (1 << 8)  // attribute 0: rotation/scaling
+-#define OBJ_DOUBLE_SIZE         (1 << 9)  // attribute 0: twice the area, for the scaled sprite
+-#define OBJ_BITMAP              (3 << 10) // attribute 0: bitmap sprite
+-#define OBJ_SIZE_64             (3 << 14) // attribute 1 size of a 64x64 square sprite
+-#define OBJ_BITMAP_OPAQUE       (15 << 12) // attribute 2 alpha of a bitmap sprite
+-
+-// The bitmap of the thumbnail follows the tiles of the menu, at a multiple of 128 bytes.
+-#define THUMBNAIL_VRAM_OFFSET   0x1000
+-#define THUMBNAIL_TILE          (THUMBNAIL_VRAM_OFFSET / 128)
+-#define THUMBNAIL_BITMAP_SIZE   (64 * 64 * 2)
+-#define THUMBNAIL_X             8
+-#define THUMBNAIL_Y             64
+-#define THUMBNAIL_SCALE         0x80 // 1/2 in 8.8 fixed point: the bitmap is shown twice as large
+-_Static_assert(TILE_VRAM_SIZE <= THUMBNAIL_VRAM_OFFSET, "The thumbnail must follow the tiles");
+-_Static_assert(THUMBNAIL_VRAM_OFFSET + THUMBNAIL_BITMAP_SIZE == STATES_PAGE_SAVED_VRAM_SIZE,
+-    "The menu must save the VRAM of the thumbnail");
+-_Static_assert(RTS_SECTOR_SIZE == SECTOR_SIZE, "The state file has the sectors of the menu file");
+-
+-// The panel of the selected slot: text rows next to the thumbnail, and "No preview" in its place when there is none.
+-#define PANEL_FIRST_ROW         8
+-#define PANEL_LAST_ROW          13
+-#define PANEL_COLUMN            18
+-#define PANEL_WIDTH             (TEXT_COLUMNS - PANEL_COLUMN)
+-#define NO_PREVIEW_ROW          13
+-#define NO_PREVIEW_COLUMN       4
+-
+-typedef struct
+-{
+-    bool used;      // holds a complete state of this game, which can be loaded
+-    bool old;       // holds a state of this game in another format, which cannot be loaded
+-    bool otherGame; // holds a state of another game
+-    bool thumbnail; // with a thumbnail
+-    u32 sequence;   // number of the save
+-    u32 date;       // date and time of the save (rts_state_header_t::saveDate), if time has RTS_TIME_VALID
+-    u32 time;
+-} slot_info_t;
+-
+-static u32 sPage = RTS_MENU_PAGE_CHEATS; // until statesPage_open chooses the page
+-static slot_info_t sSlots[RTS_STATE_SLOTS];
+-static bool sStatesAvailable;
+-static u32 sNewestSlot;     // slot with the highest save number, or RTS_STATE_SLOTS if none
+-static bool sLoadAction;    // the action that A does: save (false) or load (true)
+-static bool sConfirming;    // A was pressed once, a second A does the action
+-static u32 sOtherCursor;    // position in the page that is not shown
+-static u32 sOtherTop;
+-static char sMessageBuffer[TEXT_COLUMNS + 1];
+-static u8 sSlotSector[SECTOR_SIZE] __attribute__((aligned(32)));
+-static u32 sNowDate;        // the date when the menu opened, read by the arm7 part, if sNowTime is valid
+-static u32 sNowTime;
+-static u32 sThumbnailSlot;  // slot whose thumbnail is in VRAM, or RTS_STATE_SLOTS if none
+-static bool sThumbnailShown;
+-static u16 sSavedAffine[4]; // attribute 3 of sprites 0-3 of the game
+-static bool sThumbnailLoaded[RTS_STATE_SLOTS]; // with the canvas: the thumbnails of the slots, in CANVAS_THUMBNAILS
+-
+-// ---- Slots ----
+-
+-static bool statesPage_isOpen(void)
+-{
+-    return sPage == RTS_MENU_PAGE_STATES;
+-}
+-
+-// Reads a sector of the state file into sSlotSector. As in getBlockSector, the driver may copy with the cpu or with
+-// DMA.
+-static bool readStateSector(u32 sector)
+-{
+-    cheatmenu_cleanDataCache(sSlotSector, SECTOR_SIZE);
+-    bool read = rts_transferSectors(sResident->dldiDriver, &sResident->saveStates, sector, 1, sSlotSector, false);
+-    cheatmenu_cleanDataCache(sSlotSector, SECTOR_SIZE);
+-    cheatmenu_invalidateDataCache(sSlotSector, SECTOR_SIZE);
+-    return read;
+-}
+-
+-// Reads the header of each slot, to show which slots hold a state of this game. Save states only work in DS mode, with
+-// a state file (see the resident part).
+-static void readSlots(void)
+-{
+-    sNewestSlot = RTS_STATE_SLOTS;
 -    sStatesAvailable = sResident->saveStates.stateRunCount != 0 && (REG_SCFG_ROM & 3) != 1;
-+    sStatesAvailable = sResident->saveStates.stateRunCount != 0 && ((REG_SCFG_EXT >> 14) & 3) < 2;
-     if (!sStatesAvailable)
-         return;
-     u32 newest = 0;
+-    if (!sStatesAvailable)
+-        return;
+-    u32 newest = 0;
+-    for (u32 slot = 0; slot < RTS_STATE_SLOTS; slot++)
+-    {
+-        slot_info_t* info = &sSlots[slot];
+-        const rts_state_header_t* header = (const rts_state_header_t*)sSlotSector;
+-        bool valid = readStateSector(slot * RTS_STATE_SECTORS) && header->magic == RTS_STATE_MAGIC;
+-        bool sameGame = valid && header->gameCode == ROM_HEADER_GAME_CODE;
+-        info->used = sameGame && header->version == RTS_STATE_VERSION && header->sectors == RTS_STATE_SECTORS;
+-        info->old = sameGame && !info->used;
+-        info->otherGame = valid && !sameGame;
+-        info->time = info->used ? header->saveTime : 0;
+-        info->date = info->used ? header->saveDate : 0;
+-        info->thumbnail = info->used && (header->flags & RTS_STATE_FLAG_THUMBNAIL);
+-        info->sequence = info->used ? header->sequence : 0;
+-        if (info->used && info->sequence > newest)
+-        {
+-            newest = info->sequence;
+-            sNewestSlot = slot;
+-        }
+-    }
+-}
+-
+-// Reads the thumbnail of a slot into the bitmap of the thumbnail sprite, if the slot has one.
+-static void loadThumbnail(u32 slot)
+-{
+-    sThumbnailSlot = slot;
+-    sThumbnailShown = false;
+-    if (!sStatesAvailable || slot >= RTS_STATE_SLOTS || !sSlots[slot].thumbnail)
+-        return;
+-    vu32* bitmap = (vu32*)((u32)VRAM_SUB_OBJ + THUMBNAIL_VRAM_OFFSET);
+-    for (u32 i = 0; i < RTS_THUMBNAIL_SIZE / SECTOR_SIZE; i++)
+-    {
+-        if (!readStateSector(slot * RTS_STATE_SECTORS + RTS_SECTION_THUMBNAIL + i))
+-            return;
+-        // The 64 pixel rows of the thumbnail are the rows of the 64x64 bitmap.
+-        copyWords(bitmap + i * (SECTOR_SIZE / 4), (const vu32*)sSlotSector, SECTOR_SIZE);
+-    }
+-    sThumbnailShown = true;
+-}
+-
+-// ---- Text ----
+-
+-// Formats a decimal number of up to 10 digits without division, unlike formatNumber of the menu (5 digits). Returns its
+-// length.
+-static u32 formatLongNumber(char* dst, u32 value)
+-{
+-    static const u32 sPowers[] = { 1000000000, 100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10, 1 };
+-    u32 length = 0;
+-    for (u32 i = 0; i < 10; i++)
+-    {
+-        u32 digit = 0;
+-        while (value >= sPowers[i])
+-        {
+-            value -= sPowers[i];
+-            digit++;
+-        }
+-        if (digit != 0 || length != 0 || i == 9)
+-            dst[length++] = '0' + digit;
+-    }
+-    dst[length] = 0;
+-    return length;
+-}
+-
+-// Writes a number of two digits.
+-static void putTwoDigits(char* dst, u32 value)
+-{
+-    u32 tens = 0;
+-    while (value >= 10)
+-    {
+-        value -= 10;
+-        tens++;
+-    }
+-    dst[0] = '0' + tens;
+-    dst[1] = '0' + value;
+-}
+-
+-// Days from 1 January 2000 to the given date (RTS_TIME_VALID format). Every fourth year from 2000 is a leap year, which
+-// is right until 2099.
+-static u32 getDayNumber(u32 date)
+-{
+-    static const u16 sMonthStart[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+-    u32 year = date & 0xFF;
+-    u32 month = (date >> 8) & 0xFF;
+-    u32 day = (date >> 16) & 0xFF;
+-    if (month < 1 || month > 12)
+-        month = 1;
+-    u32 days = year * 365 + ((year + 3) >> 2) + sMonthStart[month - 1] + day - 1;
+-    if (month > 2 && (year & 3) == 0)
+-        days++;
+-    return days;
+-}
+-
+-static u32 getSeconds(u32 date, u32 time)
+-{
+-    return getDayNumber(date) * 86400 + (time & 0xFF) * 3600 + ((time >> 8) & 0xFF) * 60 + ((time >> 16) & 0xFF);
+-}
+-
+-// "13/11 14:32" for the list, which leaves room for the number of the save; the panel shows the date with the year,
+-// the day of the week and the seconds: "Fri 13/11/2026" and "14:32:05".
+-static u32 formatShortDate(char* dst, u32 date, u32 time)
+-{
+-    putTwoDigits(dst, (date >> 16) & 0xFF);
+-    dst[2] = '/';
+-    putTwoDigits(dst + 3, (date >> 8) & 0xFF);
+-    dst[5] = ' ';
+-    putTwoDigits(dst + 6, time & 0xFF);
+-    dst[8] = ':';
+-    putTwoDigits(dst + 9, (time >> 8) & 0xFF);
+-    dst[11] = 0;
+-    return 11;
+-}
+-
+-static void formatLongDate(char* dst, u32 date)
+-{
+-    // 1 January 2000 was a Saturday.
+-    static const char sWeekdays[] = "SatSunMonTueWedThuFri";
+-    u32 days = getDayNumber(date);
+-    u32 weekday = days - divide(days, 7) * 7;
+-    memcpy(dst, &sWeekdays[weekday * 3], 3);
+-    dst[3] = ' ';
+-    putTwoDigits(dst + 4, (date >> 16) & 0xFF);
+-    dst[6] = '/';
+-    putTwoDigits(dst + 7, (date >> 8) & 0xFF);
+-    memcpy(dst + 9, "/20", 3);
+-    putTwoDigits(dst + 12, date & 0xFF);
+-    dst[14] = 0;
+-}
+-
+-static void formatLongTime(char* dst, u32 time)
+-{
+-    putTwoDigits(dst, time & 0xFF);
+-    dst[2] = ':';
+-    putTwoDigits(dst + 3, (time >> 8) & 0xFF);
+-    dst[5] = ':';
+-    putTwoDigits(dst + 6, (time >> 16) & 0xFF);
+-    dst[8] = 0;
+-}
+-
+-// "Just now", "5 min ago", "3 h ago" or "2 days ago", from the date when the menu opened. Returns false if it is not
+-// known (no date, or the clock is earlier than the save).
+-static bool formatAge(char* dst, u32 date, u32 time)
+-{
+-    if (!(time & RTS_TIME_VALID) || !(sNowTime & RTS_TIME_VALID))
+-        return false;
+-    u32 now = getSeconds(sNowDate, sNowTime);
+-    u32 then = getSeconds(date, time);
+-    if (now < then)
+-        return false;
+-    u32 age = now - then;
+-    if (age < 60)
+-    {
+-        memcpy(dst, "Just now", 9);
+-        return true;
+-    }
+-    const char* unit;
+-    u32 value;
+-    if (age < 3600)
+-    {
+-        value = divide(age, 60);
+-        unit = " min ago";
+-    }
+-    else if (age < 86400)
+-    {
+-        value = divide(age, 3600);
+-        unit = " h ago";
+-    }
+-    else
+-    {
+-        value = divide(age, 86400);
+-        unit = value == 1 ? " day ago" : " days ago";
+-    }
+-    u32 length = formatLongNumber(dst, value);
+-    memcpy(dst + length, unit, stringLength(unit) + 1);
+-    return true;
+-}
+-
+-// The text of a slot in the list: the date of the save, if it has one, and its number ("13/11 14:32 Save 12"), with
+-// "last" for the newest one; "Old format", "Other game" or "Empty".
+-static void getSlotName(u32 slot, char* dst, u32 size)
+-{
+-    const slot_info_t* info = &sSlots[slot];
+-    const char* status = info->old ? "Old format" : info->otherGame ? "Other game" : info->used ? 0 : "Empty";
+-    if (status)
+-    {
+-        memcpy(dst, status, stringLength(status) + 1);
+-        return;
+-    }
+-    char text[TEXT_COLUMNS * 2];
+-    u32 length = 0;
+-    if (info->time & RTS_TIME_VALID)
+-    {
+-        length = formatShortDate(text, info->date, info->time);
+-        text[length++] = ' ';
+-    }
+-    memcpy(text + length, "Save ", 5);
+-    length += 5;
+-    length += formatLongNumber(text + length, info->sequence);
+-    if (slot == sNewestSlot)
+-    {
+-        memcpy(text + length, " last", 5);
+-        length += 5;
+-    }
+-    if (length >= size)
+-        length = size - 1;
+-    memcpy(dst, text, length);
+-    dst[length] = 0;
+-}
+-
+-// Shows a message about a slot: the text, the slot number and the rest. With keep, it stays until it is replaced.
+-static void showSlotMessage(const char* before, u32 slot, const char* after, bool keep)
+-{
+-    u32 length = stringLength(before);
+-    memcpy(sMessageBuffer, before, length);
+-    sMessageBuffer[length++] = '1' + slot;
+-    u32 rest = stringLength(after);
+-    if (length + rest > TEXT_COLUMNS - 1)
+-        rest = TEXT_COLUMNS - 1 - length;
+-    memcpy(sMessageBuffer + length, after, rest);
+-    sMessageBuffer[length + rest] = 0;
+-    sMessage = sMessageBuffer;
+-    sMessageTimer = keep ? 0 : MESSAGE_FRAMES;
+-}
+-
+-// Composes a row of the panel of the selected slot. Returns false if the row is empty.
+-static bool composePanelRow(u32 row, char* chars, u8* palettes)
+-{
+-    clearRow(chars, palettes);
+-    if (!sStatesAvailable || sCursor >= RTS_STATE_SLOTS)
+-        return false;
+-    const slot_info_t* info = &sSlots[sCursor];
+-    char text[TEXT_COLUMNS];
+-    u32 line = row - PANEL_FIRST_ROW;
+-    if (info->old || info->otherGame)
+-    {
+-        if (line == 0)
+-            putString(chars, palettes, PANEL_COLUMN, info->old ? "Old format" : "Other game", PANEL_WIDTH,
+-                PALETTE_YELLOW);
+-        else if (line == 1)
+-            putString(chars, palettes, PANEL_COLUMN, "Not loadable", PANEL_WIDTH, PALETTE_GRAY);
+-        else
+-            return false;
+-        return true;
+-    }
+-    if (!info->used)
+-        return false;
+-    bool dated = info->time & RTS_TIME_VALID;
+-    bool content = false;
+-    if (line == 0)
+-    {
+-        if (dated)
+-            formatLongDate(text, info->date);
+-        else
+-            memcpy(text, "No date", 8);
+-        putString(chars, palettes, PANEL_COLUMN, text, PANEL_WIDTH, dated ? PALETTE_WHITE : PALETTE_GRAY);
+-        content = true;
+-    }
+-    else if (line == 1 && dated)
+-    {
+-        formatLongTime(text, info->time);
+-        putString(chars, palettes, PANEL_COLUMN, text, PANEL_WIDTH, PALETTE_WHITE);
+-        content = true;
+-    }
+-    else if (line == 2 && formatAge(text, info->date, info->time))
+-    {
+-        putString(chars, palettes, PANEL_COLUMN, text, PANEL_WIDTH, PALETTE_CYAN);
+-        content = true;
+-    }
+-    else if (line == 4)
+-    {
+-        memcpy(text, "Save ", 5);
+-        formatLongNumber(text + 5, info->sequence);
+-        putString(chars, palettes, PANEL_COLUMN, text, PANEL_WIDTH, PALETTE_GRAY);
+-        content = true;
+-    }
+-    if (row == NO_PREVIEW_ROW && !info->thumbnail)
+-    {
+-        putString(chars, palettes, NO_PREVIEW_COLUMN, "No preview", 10, PALETTE_GRAY);
+-        content = true;
+-    }
+-    return content;
+-}
+-
+-// Reads the thumbnails of all slots into the canvas, which has room for them after the visible bitmap.
+-static void loadCanvasThumbnails(void)
+-{
+-    for (u32 slot = 0; slot < RTS_STATE_SLOTS; slot++)
+-    {
+-        sThumbnailLoaded[slot] = false;
+-        if (!sStatesAvailable || !sSlots[slot].thumbnail)
+-            continue;
+-        vu32* thumbnail = (vu32*)(CANVAS_THUMBNAILS + slot * (RTS_THUMBNAIL_SIZE / 2));
+-        bool ok = true;
+-        for (u32 i = 0; ok && i < RTS_THUMBNAIL_SIZE / SECTOR_SIZE; i++)
+-        {
+-            ok = readStateSector(slot * RTS_STATE_SECTORS + RTS_SECTION_THUMBNAIL + i);
+-            if (ok)
+-                copyWords(thumbnail + i * (SECTOR_SIZE / 4), (const vu32*)sSlotSector, SECTOR_SIZE);
+-        }
+-        sThumbnailLoaded[slot] = ok;
+-    }
+-}
+-
+-#include "ui.c"
+-
+-// ---- Interface for the menu ----
+-
+-static void statesPage_open(void)
+-{
+-    readSlots();
+-    sThumbnailSlot = RTS_STATE_SLOTS;
+-    if (sCanvas)
+-    {
+-        loadCanvasThumbnails();
+-        ui_open();
+-    }
+-    // The arm7 part read the clock when it paused for the menu. The arm9 never writes these cache lines.
+-    cheatmenu_invalidateDataCache((const void*)&sResident->saveStates.date, 8);
+-    sNowDate = sResident->saveStates.date;
+-    sNowTime = sResident->saveStates.time;
+-    u32 slot = sResident->saveStates.slot < RTS_STATE_SLOTS ? sResident->saveStates.slot : 0;
+-    sPage = sResident->saveStates.menuPage == RTS_MENU_PAGE_CHEATS ? RTS_MENU_PAGE_CHEATS : RTS_MENU_PAGE_STATES;
+-    if (!statesPage_isOpen())
+-    {
+-        sOtherCursor = slot;
+-        sOtherTop = 0;
+-        return;
+-    }
+-    sOtherCursor = sCursor;
+-    sOtherTop = sListTop;
+-    sCursor = slot;
+-    sListTop = 0;
+-    sMessage = 0;
+-    setCursor(sCursor);
+-    resetSelectionAnimation();
+-    if (!sStatesAvailable && !sCanvas)
+-        showMessage("Save states not available");
+-}
+-
+-static void statesPage_update(void)
+-{
+-    if (!sCanvas && statesPage_isOpen() && sThumbnailSlot != sCursor)
+-        loadThumbnail(sCursor);
+-}
+-
+-static u32 statesPage_getEntryCount(void)
+-{
+-    return sStatesAvailable ? RTS_STATE_SLOTS : 0;
+-}
+-
+-static void statesPage_loadRow(row_t* row, u32 entry)
+-{
+-    row->item = entry;
+-    row->type = ENTRY_CHEAT;
+-    row->enabledInFolder = 0;
+-    getSlotName(entry, row->name, sizeof(row->name));
+-}
+-
+-static void statesPage_getSelectedName(char* dst, u32 size)
+-{
+-    if (getEntryCount() != 0)
+-        getSlotName(sCursor, dst, size);
+-}
+-
+-static void statesPage_composeRow(const row_t* row, const char* name, u32 nameLength, char* chars, u8* palettes)
+-{
+-    char number[2] = { (char)('1' + row->item), 0 };
+-    putString(chars, palettes, 2, number, 1, PALETTE_CYAN);
+-    bool used = sSlots[row->item].used;
+-    putString(chars, palettes, NAME_COLUMN, name, nameLength,
+-        !used ? PALETTE_GRAY : row->item == sNewestSlot ? PALETTE_GREEN : PALETTE_WHITE);
+-}
+-
+-static bool statesPage_composeStatus(char* chars, u8* palettes)
+-{
+-    if (!statesPage_isOpen())
+-    {
+-        // The cheats show how to get to the Save States page, next to the signature.
+-        if (!sInFolder)
+-            putString(chars, palettes, 1, "L/R States", 10, PALETTE_GRAY);
+-        return false;
+-    }
+-    // The action of A, and how to get to the cheats.
+-    if (sStatesAvailable)
+-    {
+-        putString(chars, palettes, 1, "Save", 4, sLoadAction ? PALETTE_GRAY : PALETTE_GREEN);
+-        putString(chars, palettes, 6, "Load", 4, sLoadAction ? PALETTE_GREEN : PALETTE_GRAY);
+-    }
+-    putString(chars, palettes, TEXT_COLUMNS - 10, "L/R Cheats", 10, PALETTE_GRAY);
+-    return true;
+-}
+-
+-static void statesPage_drawPanel(bool* first, u32* set)
+-{
+-    if (!statesPage_isOpen())
+-        return;
+-    for (u32 row = PANEL_FIRST_ROW; row <= PANEL_LAST_ROW; row++)
+-    {
+-        char chars[TEXT_COLUMNS];
+-        u8 palettes[TEXT_COLUMNS];
+-        if (!composePanelRow(row, chars, palettes))
+-            continue;
+-        if (!*first)
+-            waitForLine(row * 8 - 8);
+-        *first = false;
+-        writeRow(chars, palettes, row * 8, 0, TEXT_SPRITES + *set * TEXT_COLUMNS);
+-        *set ^= 1;
+-    }
+-}
+-
+-static void statesPage_drawThumbnail(void)
+-{
+-    if (!statesPage_isOpen() || !sThumbnailShown || sThumbnailSlot != sCursor)
+-        return;
+-    // The first sprite of the scrollbar track, which this page does not need.
+-    vu16* thumbnail = &OAM_SUB[TRACK_SPRITES * 4];
+-    thumbnail[1] = THUMBNAIL_X | OBJ_SIZE_64; // rotation/scaling parameters 0
+-    thumbnail[2] = THUMBNAIL_TILE | OBJ_BITMAP_OPAQUE;
+-    thumbnail[0] = THUMBNAIL_Y | OBJ_AFFINE | OBJ_DOUBLE_SIZE | OBJ_BITMAP;
+-}
+-
+-// Shows the other page, at the position where it was left.
+-static void switchPage(void)
+-{
+-    u32 cursor = sOtherCursor;
+-    u32 top = sOtherTop;
+-    sOtherCursor = sCursor;
+-    sOtherTop = sListTop;
+-    sPage = statesPage_isOpen() ? RTS_MENU_PAGE_CHEATS : RTS_MENU_PAGE_STATES;
+-    sCursor = cursor;
+-    sListTop = top;
+-    sConfirming = false;
+-    sMessage = 0;
+-    sRowsValid = false;
+-    sSelectedNameCursor = 0;
+-    setCursor(sCursor);
+-    resetSelectionAnimation();
+-    if (statesPage_isOpen() && !sStatesAvailable)
+-        showMessage("Save states not available");
+-    else if (!statesPage_isOpen() && sData->blockSize == 0 && !sInFolder)
+-        showMessage("Game not found in usrcheat.dat");
+-}
+-
+-// Handles the keys of the Save States page. Returns false when the menu is to be closed, also to save or load.
+-static bool handleStatesKeys(u32 keys, u32 pressed)
+-{
+-    // Any key but A cancels a confirmation.
+-    if (sConfirming && (pressed & ~KEY_A))
+-    {
+-        sConfirming = false;
+-        sMessage = 0;
+-        return true;
+-    }
+-    if (pressed & KEY_B)
+-        return false;
+-    u32 directions = getRepeatedDirections(keys, pressed);
+-    if (directions & (KEY_LEFT | KEY_RIGHT))
+-        sLoadAction = !sLoadAction;
+-    else if (directions & KEY_UP)
+-        moveCursor(-1);
+-    else if (directions & KEY_DOWN)
+-        moveCursor(1);
+-    if (!(pressed & KEY_A) || !sStatesAvailable)
+-        return true;
+-
+-    u32 slot = sCursor;
+-    const slot_info_t* info = &sSlots[slot];
+-    if (sLoadAction && !info->used)
+-    {
+-        showSlotMessage("Slot ", slot, info->old || info->otherGame ? " cannot be loaded" : " is empty", false);
+-        return true;
+-    }
+-    // Loading, or saving over a state, needs a second A.
+-    if ((sLoadAction || info->used || info->old || info->otherGame) && !sConfirming)
+-    {
+-        sConfirming = true;
+-        showSlotMessage(sLoadAction ? "A again: load slot " : "A again: overwrite slot ", slot, "", true);
+-        return true;
+-    }
+-    sConfirming = false;
+-    sMessage = 0;
+-    sResident->saveStates.slot = slot;
+-    sResident->saveStates.menuRequest = sLoadAction ? RTS_MENU_REQUEST_LOAD : RTS_MENU_REQUEST_SAVE;
+-    return false;
+-}
+-
+-static bool statesPage_handleKeys(u32 keys, u32 pressed, bool* close)
+-{
+-    *close = false;
+-    // With the canvas, the menu is drawn again when a key is pressed (moving in the list is noticed by ui_draw).
+-    if (pressed)
+-        sUiDirty = true;
+-    if (sCanvas && statesPage_isOpen() && sDialogOpen)
+-    {
+-        *close = !ui_handleStatesKeys(pressed);
+-        return true;
+-    }
+-    if (pressed & (KEY_L | KEY_R))
+-    {
+-        switchPage();
+-        return true;
+-    }
+-    if (!statesPage_isOpen())
+-        return false;
+-    *close = sCanvas ? !ui_handleStatesKeys(pressed) : !handleStatesKeys(keys, pressed);
+-    return true;
+-}
+-
+-static void statesPage_finish(u32* rootCursor, u32* rootTop)
+-{
+-    bool open = statesPage_isOpen();
+-    if (open && !sInFolder)
+-    {
+-        *rootCursor = sOtherCursor;
+-        *rootTop = sOtherTop;
+-    }
+-    // The selected slot is the one of the save and load combinations from now on.
+-    if (sStatesAvailable)
+-        sResident->saveStates.slot = open ? sCursor : sOtherCursor;
+-    sResident->saveStates.menuPage = sPage;
+-}
+-
+-static void statesPage_saveSubEngine(void)
+-{
+-    for (u32 i = 0; i < 4; i++)
+-        sSavedAffine[i] = OAM_SUB[i * 4 + 3];
+-}
+-
+-static u32 statesPage_getMenuDispcnt(u32 dispcnt)
+-{
+-    return canvas_getDispcnt(dispcnt | (1 << 6));
+-}
+-
+-static bool statesPage_drawFrame(void)
+-{
+-    return ui_draw();
+-}
+-
+-static void statesPage_setupSubEngine(void)
+-{
+-    canvas_begin();
+-    // The bitmap of the thumbnail starts transparent; its last 16 rows stay so.
+-    for (u32 i = 0; i < THUMBNAIL_BITMAP_SIZE / 4; i++)
+-        VRAM_SUB_OBJ[THUMBNAIL_VRAM_OFFSET / 4 + i] = 0;
+-    // Rotation/scaling parameters 0 (pa, pb, pc, pd).
+-    OAM_SUB[0 * 4 + 3] = THUMBNAIL_SCALE;
+-    OAM_SUB[1 * 4 + 3] = 0;
+-    OAM_SUB[2 * 4 + 3] = 0;
+-    OAM_SUB[3 * 4 + 3] = THUMBNAIL_SCALE;
+-}
+-
+-static void statesPage_restoreSubEngine(void)
+-{
+-    canvas_end();
+-    for (u32 i = 0; i < 4; i++)
+-        OAM_SUB[i * 4 + 3] = sSavedAffine[i];
+-}
+diff --git a/source/savestates/menu/statesPage.h b/source/savestates/menu/statesPage.h
+deleted file mode 100644
+index 30f5aaa..0000000
+--- a/source/savestates/menu/statesPage.h
++++ /dev/null
+@@ -1,63 +0,0 @@
+-#pragma once
+-
+-// Save states of DSInGameMenu: the Save States page of the in-game menu. menu/cheatMenu.c includes this header after
+-// its state and calls these functions; it includes the implementation (statesPage.c) at its end, so that the page can
+-// use the drawing and navigation functions of the menu.
+-
+-/// @brief VRAM of bank I that the menu saves while it is open and restores afterwards: its tiles and, at 0x1000, the
+-///        bitmap of the thumbnail.
+-#define STATES_PAGE_SAVED_VRAM_SIZE     0x3000
+-
+-/// @brief The DISPCNT of the sub engine for the menu, from the one of the menu: with the bitmap sprite of the
+-///        thumbnail (1D bitmap sprite mapping, with a 128 byte boundary), or with the canvas (see canvas.c).
+-static u32 statesPage_getMenuDispcnt(u32 dispcnt);
+-
+-/// @brief Called by drawFrame: draws the menu on the canvas, if there is one. Returns false without the canvas, when
+-///        the menu draws itself with its sprites.
+-static bool statesPage_drawFrame(void);
+-
+-/// @brief Whether the Save States page is shown instead of the cheats.
+-static bool statesPage_isOpen(void);
+-
+-/// @brief Called when the menu opens, after the menu set up its position in the cheats: reads the slots and shows the
+-///        page that was open last (the Save States page the first time).
+-static void statesPage_open(void);
+-
+-/// @brief Called on every frame of the menu, before it is drawn: reads the thumbnail of the selected slot.
+-static void statesPage_update(void);
+-
+-/// @brief Number of entries of the page: the slots.
+-static u32 statesPage_getEntryCount(void);
+-
+-/// @brief Fills a row of the list with the slot \p entry.
+-static void statesPage_loadRow(row_t* row, u32 entry);
+-
+-/// @brief The full name of the selected slot, which scrolls when it does not fit.
+-static void statesPage_getSelectedName(char* dst, u32 size);
+-
+-/// @brief Composes the row of a slot after the cursor, with its name in the given length.
+-static void statesPage_composeRow(const row_t* row, const char* name, u32 nameLength, char* chars, u8* palettes);
+-
+-/// @brief Composes the status row when there is no message: returns true if the status row is complete, false if the
+-///        menu adds its signature.
+-static bool statesPage_composeStatus(char* chars, u8* palettes);
+-
+-/// @brief Draws the panel of the selected slot below the slots, with the sets of text sprites of drawFrame.
+-static void statesPage_drawPanel(bool* first, u32* set);
+-
+-/// @brief Places the sprite of the thumbnail; called after the scrollbar was drawn, whose first sprite it uses.
+-static void statesPage_drawThumbnail(void);
+-
+-/// @brief Handles the keys: L and R switch the page, and the keys of the Save States page. Returns true if it handled
+-///        them, with \p close set when the menu is to be closed.
+-static bool statesPage_handleKeys(u32 keys, u32 pressed, bool* close);
+-
+-/// @brief Called when the menu closes: the position in the cheats if the Save States page is shown, and the slot and
+-///        page for the next time.
+-static void statesPage_finish(u32* rootCursor, u32* rootTop);
+-
+-/// @brief Saves, sets up and restores what the page changes in the sub engine besides the menu: the rotation/scaling
+-///        parameters 0 (attribute 3 of the first four sprites) and the bitmap of the thumbnail.
+-static void statesPage_saveSubEngine(void);
+-static void statesPage_setupSubEngine(void);
+-static void statesPage_restoreSubEngine(void);
+diff --git a/source/savestates/menu/textRows.c b/source/savestates/menu/textRows.c
+new file mode 100644
+index 0000000..331c7db
+--- /dev/null
++++ b/source/savestates/menu/textRows.c
+@@ -0,0 +1,130 @@
++#define PALETTE_OBJ_SUB         ((vu16*)0x05000600)
++#define OAM_SUB                 ((vu16*)0x07000400)
++#define VRAM_LCDC_I             ((vu32*)0x068A0000)
++#define VRAMCNT_D_SUB_OBJ       (VRAMCNT_ENABLE | 4)
++#define VRAMCNT_I_SUB_OBJ       (VRAMCNT_ENABLE | 2)
++#define DISPCNT_TEXT            (DISPCNT_NORMAL | (1 << 12) | (1 << 4))
++#define OBJ_DISABLED            (1 << 9)
++#define TEXT_SPRITES            128
++#define TEXT_PALETTES           2
++#define TEXT_TILES              96
++#define TEXT_FIRST              0x20
++#define TEXT_CHOSEN             0
++#define TEXT_OTHER              1
++#define TEXT_LEFT               9
++#define TEXT_TOP                7
++
++static struct
++{
++    u16 palette[TEXT_PALETTES];
++    u16 oam[TEXT_SPRITES][3];
++    u32 tiles[TEXT_TILES * 8];
++} sText;
++static u32 sSprites;
++
++static void text_begin(void)
++{
++    for (u32 i = 0; i < TEXT_PALETTES; i++)
++        sText.palette[i] = PALETTE_OBJ_SUB[i * 16 + 1];
++    for (u32 i = 0; i < TEXT_SPRITES; i++)
++        for (u32 j = 0; j < 3; j++)
++            sText.oam[i][j] = OAM_SUB[i * 4 + j];
++    REG_VRAMCNT_I = VRAMCNT_LCDC;
++    for (u32 i = 0; i < TEXT_TILES * 8; i++)
++    {
++        sText.tiles[i] = VRAM_LCDC_I[i];
++        u32 line = 0;
++        for (u32 x = 0; x < 8; x++)
++            line |= (u32)(sFont[i] >> x & 1) << (x * 4);
++        VRAM_LCDC_I[i] = line;
++    }
++    if ((REG_VRAMCNT_D & 0x87) == VRAMCNT_D_SUB_OBJ)
++        REG_VRAMCNT_D = VRAMCNT_LCDC;
++    REG_VRAMCNT_I = VRAMCNT_I_SUB_OBJ;
++    PALETTE_OBJ_SUB[TEXT_CHOSEN * 16 + 1] = 0x7FFF;
++    PALETTE_OBJ_SUB[TEXT_OTHER * 16 + 1] = 0x4A53;
++}
++
++static void text_end(void)
++{
++    REG_VRAMCNT_I = VRAMCNT_LCDC;
++    for (u32 i = 0; i < TEXT_TILES * 8; i++)
++        VRAM_LCDC_I[i] = sText.tiles[i];
++    for (u32 i = 0; i < TEXT_SPRITES; i++)
++        for (u32 j = 0; j < 3; j++)
++            OAM_SUB[i * 4 + j] = sText.oam[i][j];
++    for (u32 i = 0; i < TEXT_PALETTES; i++)
++        PALETTE_OBJ_SUB[i * 16 + 1] = sText.palette[i];
++}
++
++static void text_put(u32 column, u32 row, const char* text, u32 palette)
++{
++    for (; *text && sSprites < TEXT_SPRITES; text++, column++)
++    {
++        if (*text == ' ')
++            continue;
++        vu16* sprite = &OAM_SUB[sSprites++ * 4];
++        sprite[1] = column * 8;
++        sprite[2] = (*text - TEXT_FIRST) | palette << 12;
++        sprite[0] = row * 8;
++    }
++}
++
++static void text_centered(u32 row, const char* text)
++{
++    text_put((32 - strlen(text)) / 2, row, text, TEXT_CHOSEN);
++}
++
++static void text_hints(const char* left, const char* right)
++{
++    text_put(1, 22, left, TEXT_CHOSEN);
++    text_put(31 - strlen(right), 22, right, TEXT_CHOSEN);
++}
++
++static void text_slot(const menu_t* menu, u32 index)
++{
++    const menu_slot_t* slot = &menu->slots[index];
++    u32 row = TEXT_TOP + index * 2;
++    u32 palette = index == (u32)menu->slot ? TEXT_CHOSEN : TEXT_OTHER;
++    char text[MENU_WHEN_SIZE];
++    text[0] = '1' + index;
++    text[1] = 0;
++    text_put(TEXT_LEFT, row, text, palette);
++    if (palette == TEXT_CHOSEN)
++        text_put(TEXT_LEFT - 2, row, ">", palette);
++    menu_when(slot, text);
++    text_put(TEXT_LEFT + 2, row, slot->used ? text : "EMPTY", palette);
++}
++
++static void text_draw(const menu_t* menu)
++{
++    sSprites = 0;
++    if (menu->page == PAGE_ASK)
++    {
++        text_centered(11, menu_question(menu->asking));
++        text_hints("B CANCEL", menu->asking == MENU_SAVE ? "A SAVE" : "A RESET");
++    }
++    else if (menu->page == PAGE_ROWS)
++    {
++        menu_action_t rows[MENU_MOST_ROWS];
++        int count = menu_rows(menu, rows);
++        for (int i = 0; i < count; i++)
++        {
++            u32 palette = i == menu->row ? TEXT_CHOSEN : TEXT_OTHER;
++            text_put(TEXT_LEFT + 2, TEXT_TOP + i * 2, menu_name(rows[i]), palette);
++            if (palette == TEXT_CHOSEN)
++                text_put(TEXT_LEFT, TEXT_TOP + i * 2, ">", palette);
++        }
++        text_hints("B RESUME", "A SELECT");
++    }
++    else
++    {
++        bool saving = menu->page == PAGE_SAVE;
++        text_centered(3, menu_name(saving ? MENU_SAVE : MENU_LOAD));
++        for (u32 i = 0; i < MENU_SLOTS; i++)
++            text_slot(menu, i);
++        text_hints("B BACK", saving ? "A SAVE" : "X LOAD");
++    }
++    for (u32 i = sSprites; i < TEXT_SPRITES; i++)
++        OAM_SUB[i * 4] = OBJ_DISABLED;
++}
+diff --git a/source/savestates/menu/ui.c b/source/savestates/menu/ui.c
+deleted file mode 100644
+index 03c5e45..0000000
+--- a/source/savestates/menu/ui.c
++++ /dev/null
+@@ -1,592 +0,0 @@
+-// The interface of the in-game menu on the canvas (canvas.c), part of the Save States page module (included by
+-// statesPage.c).
+-//
+-// It follows Pico Launcher: Material Design 3 with the colors of its theme (computed by the parasite), and the Noto
+-// Sans fonts of Pico Launcher (fonts.h). When something has changed, the whole screen is drawn again from the state of
+-// the menu, in strips of STRIP_ROWS rows: each strip is composed in memory and then copied to the canvas, top to
+-// bottom from the start of vblank, ahead of the display. The display therefore never shows a strip half drawn.
+-//
+-// Both pages share the tabs at the top. The Save States page shows the slots as cards in a 2x2 grid, with their
+-// thumbnails; A opens a dialog with the actions for the selected slot. The cheats page shows the list of the menu,
+-// whose navigation stays the one of Pico Cheat Menu.
+-
+-#include "../common/gfx.h"
+-
+-#define HEADER_HEIGHT           24
+-#define CONTENT_TOP             28
+-#define CONTENT_BOTTOM          162
+-#define FOOTER_TOP              165
+-#define CARD_WIDTH              120
+-#define CARD_HEIGHT             64
+-#define CARD_GAP                4
+-#define CARD_LEFT               6
+-#define ROW_HEIGHT              18
+-#define LIST_LEFT               4
+-#define LIST_WIDTH              244
+-#define UI_SCROLLBAR_X          250
+-
+-#define DIALOG_LEFT             24
+-#define DIALOG_TOP              52
+-#define DIALOG_WIDTH            208
+-#define DIALOG_HEIGHT           88
+-#define DIALOG_MAX_BUTTONS      3
+-
+-enum
+-{
+-    ACTION_LOAD,
+-    ACTION_SAVE,
+-    ACTION_CANCEL
+-};
+-
+-#define STRIP_ROWS              16
+-#define NAME_LEFT               (LIST_LEFT + 24)
+-#define NAME_WIDTH              (LIST_WIDTH - 30)
+-// A selected name that does not fit scrolls by one pixel every MARQUEE_STEP_FRAMES frames, after MARQUEE_START_FRAMES
+-// frames at its start and MARQUEE_END_FRAMES frames at its end.
+-#define MARQUEE_START_FRAMES    60
+-#define MARQUEE_END_FRAMES      45
+-#define MARQUEE_STEP_FRAMES     2
+-
+-static u16 sColors[RTS_MENU_COLOR_COUNT];
+-static bool sUiDirty;
+-static u32 sDrawnState;
+-static u16 sStrip[STRIP_ROWS * GFX_WIDTH] __attribute__((aligned(32)));
+-// The scrolling of the selected name of the cheats page.
+-static int sMarquee;
+-static u32 sMarqueeWait;
+-static u32 sMarqueeStep;
+-static u32 sMarqueeKey;
+-static int sSelectedRowY = -1;
+-static u32 sViewTop;
+-
+-// The dialog of the Save States page.
+-static bool sDialogOpen;
+-static u32 sDialogFocus;
+-static u32 sDialogButtonCount;
+-static u8 sDialogButtons[DIALOG_MAX_BUTTONS];
+-
+-// ---- Colors ----
+-
+-/// @brief The colors of the theme from the parasite, or those of the default theme of Pico Launcher (light, primary
+-///        color 138, 217, 255), approximated.
+-static void loadColors(void)
+-{
+-    static const u16 sDefaults[RTS_MENU_COLOR_COUNT] =
+-    {
+-        0xFBDE, 0xEB5B, 0xEF19, 0x8D04, 0xC9A3, 0x8000, 0x8C63, 0xA507, 0xC1EF, 0xEB1C, 0x8467, 0xB18C
+-    };
+-    const u16* colors = sResident->saveStates.menuColors;
+-    bool valid = colors[0] & 0x8000;
+-    for (u32 i = 0; i < RTS_MENU_COLOR_COUNT; i++)
+-        sColors[i] = (valid ? colors[i] : sDefaults[i]) | 0x8000;
+-}
+-
+-static inline u16 color(u32 index)
+-{
+-    return sColors[index];
+-}
+-
+-// ---- Common parts ----
+-
+-/// @brief A key as a small rounded label, like "L" or "R". Returns its width.
+-static int drawKey(int x, int y, const char* key, u16 value)
+-{
+-    int width = gfx_textWidth(FONT_SMALL, key) + 8;
+-    gfx_outlinedRoundRect(x, y, width, 12, 4, 1, value, color(RTS_MENU_COLOR_BACKGROUND));
+-    gfx_drawText(FONT_SMALL, x + 4, y, key, value, width);
+-    return width;
+-}
+-
+-static void drawTab(int centerX, const char* label, bool selected)
+-{
+-    u32 font = selected ? FONT_TITLE : FONT_BODY;
+-    u16 value = color(selected ? RTS_MENU_COLOR_PRIMARY : RTS_MENU_COLOR_TEXT_VARIANT);
+-    int width = gfx_textWidth(font, label);
+-    gfx_drawText(font, centerX - width / 2, selected ? 2 : 4, label, value, GFX_WIDTH);
+-    if (selected)
+-        gfx_fillRoundRect(centerX - width / 2, HEADER_HEIGHT - 5, width, 3, 1, value);
+-}
+-
+-static void drawHeader(void)
+-{
+-    bool states = statesPage_isOpen();
+-    drawTab(80, "Save States", states);
+-    drawTab(176, "Cheats", !states);
+-    u16 keyColor = color(RTS_MENU_COLOR_TEXT_VARIANT);
+-    drawKey(4, 6, "L", keyColor);
+-    drawKey(GFX_WIDTH - 4 - (gfx_textWidth(FONT_SMALL, "R") + 8), 6, "R", keyColor);
+-    gfx_fillRect(0, HEADER_HEIGHT, GFX_WIDTH, 1, color(RTS_MENU_COLOR_CARD));
+-}
+-
+-/// @brief The footer: the message of the menu if there is one, otherwise \p left and the hints on the right.
+-static void drawFooter(const char* left, const char* leftDetail, const char* hints)
+-{
+-    gfx_fillRect(0, FOOTER_TOP - 2, GFX_WIDTH, 1, color(RTS_MENU_COLOR_CARD));
+-    if (sMessage)
+-    {
+-        gfx_drawTextCentered(FONT_BODY, GFX_WIDTH / 2, FOOTER_TOP + 5, sMessage, color(RTS_MENU_COLOR_PRIMARY),
+-            GFX_WIDTH - 8);
+-        return;
+-    }
+-    if (left)
+-        gfx_drawText(FONT_BODY, 8, FOOTER_TOP + 1, left, color(RTS_MENU_COLOR_TEXT), 180);
+-    if (leftDetail)
+-        gfx_drawText(FONT_SMALL, 8, FOOTER_TOP + 15, leftDetail, color(RTS_MENU_COLOR_TEXT_VARIANT), 180);
+-    if (hints)
+-        gfx_drawTextRight(FONT_SMALL, GFX_WIDTH - 8, FOOTER_TOP + 15, hints, color(RTS_MENU_COLOR_TEXT_VARIANT));
+-}
+-
+-// ---- Save States page ----
+-
+-static void slotCardPosition(u32 slot, int* x, int* y)
+-{
+-    *x = CARD_LEFT + (slot & 1) * (CARD_WIDTH + CARD_GAP);
+-    *y = CONTENT_TOP + (slot >> 1) * (CARD_HEIGHT + CARD_GAP);
+-}
+-
+-static void drawThumbnail(u32 slot, int x, int y)
+-{
+-    const vu16* thumbnail = CANVAS_THUMBNAILS + slot * (RTS_THUMBNAIL_SIZE / 2);
+-    for (int row = 0; row < RTS_THUMBNAIL_HEIGHT; row++)
+-    {
+-        u16* line = gfx_stripRow(y + row);
+-        if (!line)
+-            continue;
+-        for (int col = 0; col < RTS_THUMBNAIL_WIDTH; col++)
+-            line[x + col] = thumbnail[row * RTS_THUMBNAIL_WIDTH + col] | 0x8000;
+-    }
+-}
+-
+-static void drawSlotCard(u32 slot)
+-{
+-    const slot_info_t* info = &sSlots[slot];
+-    bool selected = slot == sCursor;
+-    int x, y;
+-    slotCardPosition(slot, &x, &y);
+-    u16 fill = color(selected ? RTS_MENU_COLOR_SELECTED : RTS_MENU_COLOR_CARD);
+-    u16 text = color(selected ? RTS_MENU_COLOR_ON_SELECTED : RTS_MENU_COLOR_TEXT);
+-    u16 detail = color(selected ? RTS_MENU_COLOR_ON_SELECTED : RTS_MENU_COLOR_TEXT_VARIANT);
+-    if (selected)
+-        gfx_outlinedRoundRect(x, y, CARD_WIDTH, CARD_HEIGHT, 10, 2, color(RTS_MENU_COLOR_PRIMARY), fill);
+-    else
+-        gfx_fillRoundRect(x, y, CARD_WIDTH, CARD_HEIGHT, 10, fill);
+-
+-    // The thumbnail, or its place.
+-    int tx = x + 6, ty = y + 8;
+-    if (info->used && info->thumbnail && sThumbnailLoaded[slot])
+-    {
+-        drawThumbnail(slot, tx, ty);
+-    }
+-    else
+-    {
+-        gfx_fillRoundRect(tx, ty, RTS_THUMBNAIL_WIDTH, RTS_THUMBNAIL_HEIGHT, 6, color(RTS_MENU_COLOR_BACKGROUND));
+-        const char* label = info->used ? "No preview" : info->old || info->otherGame ? "Not loadable" : "Empty";
+-        gfx_drawTextCentered(FONT_SMALL, tx + RTS_THUMBNAIL_WIDTH / 2, ty + 18, label, detail, RTS_THUMBNAIL_WIDTH - 4);
+-    }
+-
+-    // The slot number, then the date or what the slot holds.
+-    int cx = x + 76, column = CARD_WIDTH - 80;
+-    char number[2] = { (char)('1' + slot), 0 };
+-    gfx_drawText(FONT_TITLE, cx, y + 4, number, text, column);
+-    if (info->used && (info->time & RTS_TIME_VALID))
+-    {
+-        char day[6] = { 0 }, time[6] = { 0 };
+-        putTwoDigits(day, (info->date >> 16) & 0xFF);
+-        day[2] = '/';
+-        putTwoDigits(day + 3, (info->date >> 8) & 0xFF);
+-        putTwoDigits(time, info->time & 0xFF);
+-        time[2] = ':';
+-        putTwoDigits(time + 3, (info->time >> 8) & 0xFF);
+-        gfx_drawText(FONT_BODY, cx, y + 21, day, text, column);
+-        gfx_drawText(FONT_BODY, cx, y + 34, time, detail, column);
+-    }
+-    else if (info->used)
+-    {
+-        char save[16];
+-        memcpy(save, "#", 1);
+-        formatLongNumber(save + 1, info->sequence);
+-        gfx_drawText(FONT_BODY, cx, y + 21, save, text, column);
+-    }
+-    else if (info->old || info->otherGame)
+-    {
+-        gfx_drawText(FONT_SMALL, cx, y + 22, info->old ? "Old" : "Other", detail, column);
+-        gfx_drawText(FONT_SMALL, cx, y + 33, info->old ? "format" : "game", detail, column);
+-    }
+-    if (slot == sNewestSlot)
+-    {
+-        int chip = gfx_textWidth(FONT_SMALL, "Last") + 10;
+-        gfx_fillRoundRect(cx, y + CARD_HEIGHT - 16, chip, 12, 6, color(RTS_MENU_COLOR_ACCENT));
+-        gfx_drawText(FONT_SMALL, cx + 5, y + CARD_HEIGHT - 16, "Last", color(RTS_MENU_COLOR_ON_ACCENT), chip);
+-    }
+-}
+-
+-static void drawDialog(void)
+-{
+-    gfx_scrim(color(RTS_MENU_COLOR_SCRIM), 128);
+-    gfx_fillRoundRect(DIALOG_LEFT, DIALOG_TOP, DIALOG_WIDTH, DIALOG_HEIGHT, 14, color(RTS_MENU_COLOR_BACKGROUND));
+-    const slot_info_t* info = &sSlots[sCursor];
+-    char title[8] = "Slot ";
+-    title[5] = '1' + sCursor;
+-    title[6] = 0;
+-    gfx_drawText(FONT_TITLE, DIALOG_LEFT + 16, DIALOG_TOP + 10, title, color(RTS_MENU_COLOR_TEXT), DIALOG_WIDTH - 32);
+-    char detail[TEXT_COLUMNS * 2];
+-    if (info->used && (info->time & RTS_TIME_VALID))
+-    {
+-        formatLongDate(detail, info->date);
+-        u32 length = stringLength(detail);
+-        detail[length++] = ' ';
+-        formatLongTime(detail + length, info->time);
+-    }
+-    else
+-    {
+-        const char* text = info->used ? "Saved state" : info->old ? "Old format: it cannot be loaded" :
+-            info->otherGame ? "Another game: it cannot be loaded" : "Empty slot";
+-        memcpy(detail, text, stringLength(text) + 1);
+-    }
+-    gfx_drawText(FONT_BODY, DIALOG_LEFT + 16, DIALOG_TOP + 30, detail, color(RTS_MENU_COLOR_TEXT_VARIANT),
+-        DIALOG_WIDTH - 32);
+-    if (info->used && (info->time & RTS_TIME_VALID))
+-    {
+-        char age[24];
+-        if (formatAge(age, info->date, info->time))
+-            gfx_drawText(FONT_SMALL, DIALOG_LEFT + 16, DIALOG_TOP + 45, age, color(RTS_MENU_COLOR_TEXT_VARIANT), 120);
+-    }
+-
+-    // The buttons, right-aligned like Material dialogs; the focused one is filled.
+-    int right = DIALOG_LEFT + DIALOG_WIDTH - 12;
+-    int buttonY = DIALOG_TOP + DIALOG_HEIGHT - 28;
+-    for (int i = (int)sDialogButtonCount - 1; i >= 0; i--)
+-    {
+-        u32 action = sDialogButtons[i];
+-        const char* label = action == ACTION_LOAD ? "Load" : action == ACTION_SAVE ? "Save" : "Cancel";
+-        int width = gfx_textWidth(FONT_BODY, label) + 24;
+-        int left = right - width;
+-        bool focused = (u32)i == sDialogFocus;
+-        if (focused)
+-            gfx_fillRoundRect(left, buttonY, width, 20, 10, color(RTS_MENU_COLOR_PRIMARY));
+-        gfx_drawText(FONT_BODY, left + 12, buttonY + 3, label,
+-            color(focused ? RTS_MENU_COLOR_ON_PRIMARY : RTS_MENU_COLOR_PRIMARY), width);
+-        right = left - 6;
+-    }
+-}
+-
+-static void drawStatesPage(void)
+-{
+-    if (!sStatesAvailable)
+-    {
+-        gfx_drawTextCentered(FONT_BODY, GFX_WIDTH / 2, 80, "Save states are not available", color(RTS_MENU_COLOR_TEXT),
+-            GFX_WIDTH - 16);
+-        gfx_drawTextCentered(FONT_SMALL, GFX_WIDTH / 2, 96, "They work in DS mode, with an SD card",
+-            color(RTS_MENU_COLOR_TEXT_VARIANT), GFX_WIDTH - 16);
+-        drawFooter(0, 0, "B Close");
+-        return;
+-    }
+-    for (u32 slot = 0; slot < RTS_STATE_SLOTS; slot++)
+-        drawSlotCard(slot);
+-    const slot_info_t* info = &sSlots[sCursor];
+-    char date[TEXT_COLUMNS * 2];
+-    char age[24];
+-    const char* left = 0;
+-    const char* leftDetail = 0;
+-    if (info->used && (info->time & RTS_TIME_VALID))
+-    {
+-        formatLongDate(date, info->date);
+-        u32 length = stringLength(date);
+-        date[length++] = ' ';
+-        formatLongTime(date + length, info->time);
+-        left = date;
+-        if (formatAge(age, info->date, info->time))
+-            leftDetail = age;
+-    }
+-    else
+-    {
+-        left = info->used ? "Saved state" : info->old || info->otherGame ? "Cannot be loaded" : "Empty slot";
+-    }
+-    drawFooter(left, leftDetail, "A Options   B Close");
+-    if (sDialogOpen)
+-        drawDialog();
+-}
+-
+-// ---- Cheats page ----
+-
+-static void drawCheckbox(int x, int y, bool checked, u16 background)
+-{
+-    if (!checked)
+-    {
+-        gfx_outlinedRoundRect(x, y, 11, 11, 3, 1, color(RTS_MENU_COLOR_TEXT_VARIANT), background);
+-        return;
+-    }
+-    gfx_fillRoundRect(x, y, 11, 11, 3, color(RTS_MENU_COLOR_PRIMARY));
+-    // A check mark.
+-    static const u8 sCheck[][2] = { { 2, 5 }, { 3, 6 }, { 4, 7 }, { 5, 6 }, { 6, 5 }, { 7, 4 }, { 8, 3 } };
+-    u16 mark = color(RTS_MENU_COLOR_ON_PRIMARY);
+-    for (u32 i = 0; i < sizeof(sCheck) / sizeof(sCheck[0]); i++)
+-    {
+-        gfx_fillRect(x + sCheck[i][0], y + sCheck[i][1], 1, 2, mark);
+-    }
+-}
+-
+-static void drawFolderIcon(int x, int y, bool active)
+-{
+-    u16 value = color(RTS_MENU_COLOR_PRIMARY);
+-    gfx_fillRoundRect(x, y + 1, 5, 3, 1, value);
+-    gfx_fillRoundRect(x, y + 2, 12, 9, 2, value);
+-    if (active)
+-        gfx_fillRoundRect(x + 8, y + 6, 6, 6, 3, color(RTS_MENU_COLOR_ACCENT));
+-}
+-
+-static void drawCheatRow(u32 entry, const row_t* row, int y)
+-{
+-    bool selected = entry == sCursor;
+-    u16 background = color(selected ? RTS_MENU_COLOR_SELECTED : RTS_MENU_COLOR_BACKGROUND);
+-    if (selected)
+-        gfx_fillRoundRect(LIST_LEFT, y, LIST_WIDTH, ROW_HEIGHT, 9, background);
+-    if (row->type == ENTRY_FOLDER)
+-        drawFolderIcon(LIST_LEFT + 6, y + 3, row->enabledInFolder);
+-    else
+-        drawCheckbox(LIST_LEFT + 6, y + 4, isEnabled(row->item), background);
+-    const char* name = selected ? sSelectedName : row->name;
+-    u16 text = color(selected ? RTS_MENU_COLOR_ON_SELECTED : RTS_MENU_COLOR_TEXT);
+-    if (selected)
+-        sSelectedRowY = y;
+-    if (selected && gfx_textWidth(FONT_BODY, name) > NAME_WIDTH)
+-    {
+-        // The whole name, scrolled, in the room of the name.
+-        sGfxClipLeft = NAME_LEFT;
+-        sGfxClipRight = NAME_LEFT + NAME_WIDTH;
+-        gfx_drawText(FONT_BODY, NAME_LEFT - sMarquee, y + 2, name, text, 1 << 14);
+-        sGfxClipLeft = 0;
+-        sGfxClipRight = GFX_WIDTH;
+-    }
+-    else
+-    {
+-        gfx_drawText(FONT_BODY, NAME_LEFT, y + 2, name, text, NAME_WIDTH);
+-    }
+-}
+-
+-static void drawDescription(void)
+-{
+-    gfx_fillRoundRect(6, CONTENT_TOP, GFX_WIDTH - 12, CONTENT_BOTTOM - CONTENT_TOP, 10, color(RTS_MENU_COLOR_CARD));
+-    gfx_drawText(FONT_BODY, 14, CONTENT_TOP + 4, sSelectedName, color(RTS_MENU_COLOR_TEXT), GFX_WIDTH - 28);
+-    int y = CONTENT_TOP + 22;
+-    for (u32 i = 0; i < DESCRIPTION_ROWS && y + gfx_fontHeight(FONT_SMALL) <= CONTENT_BOTTOM - 2; i++)
+-    {
+-        gfx_drawText(FONT_SMALL, 14, y, sDescriptionRows[i], color(RTS_MENU_COLOR_TEXT_VARIANT), GFX_WIDTH - 28);
+-        y += gfx_fontHeight(FONT_SMALL);
+-    }
+-    drawFooter(0, 0, "B Back");
+-}
+-
+-static void drawCheatsPage(void)
+-{
+-    if (sDescriptionOpen)
+-    {
+-        drawDescription();
+-        return;
+-    }
+-    int listTop = CONTENT_TOP;
+-    if (sInFolder)
+-    {
+-        gfx_drawText(FONT_BODY, 8, CONTENT_TOP, "<", color(RTS_MENU_COLOR_PRIMARY), 10);
+-        gfx_drawText(FONT_BODY, 20, CONTENT_TOP, sFolderName, color(RTS_MENU_COLOR_PRIMARY), GFX_WIDTH - 28);
+-        listTop += 18;
+-    }
+-    u32 count = getEntryCount();
+-    u32 visible = divide(CONTENT_BOTTOM - listTop, ROW_HEIGHT);
+-    if (count == 0)
+-    {
+-        gfx_drawTextCentered(FONT_BODY, GFX_WIDTH / 2, 80,
+-            sData->blockSize == 0 ? "This game is not in usrcheat.dat" : "No cheats", color(RTS_MENU_COLOR_TEXT_VARIANT),
+-            GFX_WIDTH - 16);
+-    }
+-    else
+-    {
+-        // The rows around the cursor.
+-        if (sCursor < sViewTop)
+-            sViewTop = sCursor;
+-        else if (sCursor >= sViewTop + visible)
+-            sViewTop = sCursor - visible + 1;
+-        if (sViewTop + visible > count)
+-            sViewTop = count > visible ? count - visible : 0;
+-        for (u32 i = 0; i < visible && sViewTop + i < count; i++)
+-        {
+-            u32 entry = sViewTop + i;
+-            row_t row;
+-            int cached = (int)entry - sRowsFirst;
+-            if (sRowsValid && cached >= 0 && cached < LIST_ROW_CACHE_SIZE)
+-                row = sRows[cached];
+-            else
+-                loadRow(&row, entry);
+-            drawCheatRow(entry, &row, listTop + i * ROW_HEIGHT);
+-        }
+-        if (count > visible)
+-        {
+-            int track = CONTENT_BOTTOM - listTop;
+-            int thumb = (int)divide(track * visible, count);
+-            if (thumb < 8)
+-                thumb = 8;
+-            int position = listTop + (int)divide((track - thumb) * sViewTop, count - visible);
+-            gfx_fillRoundRect(UI_SCROLLBAR_X, listTop, 3, track, 1, color(RTS_MENU_COLOR_CARD));
+-            gfx_fillRoundRect(UI_SCROLLBAR_X, position, 3, thumb, 1, color(RTS_MENU_COLOR_PRIMARY));
+-        }
+-    }
+-    drawFooter(0, 0, sInFolder ? "A Toggle  Sel Info  B Back" : "A Toggle  Sel Info  Start All off");
+-}
+-
+-// ---- Interface for statesPage.c ----
+-
+-static void ui_open(void)
+-{
+-    loadColors();
+-    sUiDirty = true;
+-    sDialogOpen = false;
+-    sViewTop = 0;
+-}
+-
+-/// @brief A number that changes when what the menu shows changes, besides what a key press changes.
+-static u32 getDrawnState(void)
+-{
+-    u32 state = (u32)sMessage;
+-    u32 values[] = { sPage, sCursor, sListTop, sInFolder, sFolderItem, sDescriptionOpen, sDialogOpen, sDialogFocus };
+-    for (u32 i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+-        state = state * 31 + values[i];
+-    return state;
+-}
+-
+-/// @brief Moves the selected name of the cheats page when it does not fit. Returns true if it moved.
+-static bool ui_updateMarquee(void)
+-{
+-    u32 key = (sPage << 24) ^ (sInFolder << 23) ^ (sFolderItem << 12) ^ sCursor;
+-    if (key != sMarqueeKey || statesPage_isOpen() || sDescriptionOpen)
+-    {
+-        sMarqueeKey = key;
+-        sMarquee = 0;
+-        sMarqueeWait = MARQUEE_START_FRAMES;
+-        sMarqueeStep = 0;
+-        return false;
+-    }
+-    int overflow = gfx_textWidth(FONT_BODY, sSelectedName) - NAME_WIDTH;
+-    if (overflow <= 0 || sSelectedRowY < 0)
+-        return false;
+-    if (sMarqueeWait != 0)
+-    {
+-        if (--sMarqueeWait != 0 || sMarquee < overflow)
+-            return false;
+-        // Back to the start.
+-        sMarquee = 0;
+-        sMarqueeWait = MARQUEE_START_FRAMES;
+-        return true;
+-    }
+-    if (++sMarqueeStep < MARQUEE_STEP_FRAMES)
+-        return false;
+-    sMarqueeStep = 0;
+-    sMarquee++;
+-    if (sMarquee >= overflow)
+-        sMarqueeWait = MARQUEE_END_FRAMES;
+-    return true;
+-}
+-
+-static void drawScene(void)
+-{
+-    gfx_fillRect(0, sGfxTop, GFX_WIDTH, sGfxRows, color(RTS_MENU_COLOR_BACKGROUND));
+-    drawHeader();
+-    if (statesPage_isOpen())
+-        drawStatesPage();
+-    else
+-        drawCheatsPage();
+-}
+-
+-/// @brief Draws the strips from \p top to \p bottom (rows).
+-static void drawStrips(int top, int bottom)
+-{
+-    for (int stripTop = top & ~(STRIP_ROWS - 1); stripTop < bottom; stripTop += STRIP_ROWS)
+-    {
+-        gfx_setTarget(sStrip, stripTop, STRIP_ROWS);
+-        drawScene();
+-        copyWords((vu32*)(CANVAS + stripTop * GFX_WIDTH), (const vu32*)sStrip, sizeof(sStrip));
+-    }
+-}
+-
+-/// @brief Called once per frame in vblank: draws the menu if something has changed, or only the selected row while its
+-///        name scrolls. Returns false without the canvas.
+-static bool ui_draw(void)
+-{
+-    if (!sCanvas)
+-        return false;
+-    u32 state = getDrawnState();
+-    bool moved = ui_updateMarquee();
+-    if (sUiDirty || state != sDrawnState)
+-    {
+-        sUiDirty = false;
+-        sDrawnState = state;
+-        sSelectedRowY = -1;
+-        drawStrips(0, GFX_HEIGHT);
+-    }
+-    else if (moved)
+-    {
+-        drawStrips(sSelectedRowY, sSelectedRowY + ROW_HEIGHT);
+-    }
+-    // One pass of the main loop per frame, as when the menu draws itself: the key repeat counts frames.
+-    while (REG_VCOUNT >= 192);
+-    return true;
+-}
+-
+-static void ui_openDialog(void)
+-{
+-    const slot_info_t* info = &sSlots[sCursor];
+-    sDialogButtonCount = 0;
+-    if (info->used)
+-        sDialogButtons[sDialogButtonCount++] = ACTION_LOAD;
+-    sDialogButtons[sDialogButtonCount++] = ACTION_SAVE;
+-    sDialogButtons[sDialogButtonCount++] = ACTION_CANCEL;
+-    sDialogFocus = 0;
+-    sDialogOpen = true;
+-}
+-
+-/// @brief The keys of the Save States page with the canvas. Returns false when the menu is to be closed, also to save
+-///        or load.
+-static bool ui_handleStatesKeys(u32 pressed)
+-{
+-    if (sDialogOpen)
+-    {
+-        if (pressed & KEY_B)
+-        {
+-            sDialogOpen = false;
+-        }
+-        else if (pressed & KEY_LEFT)
+-        {
+-            if (sDialogFocus > 0)
+-                sDialogFocus--;
+-        }
+-        else if (pressed & KEY_RIGHT)
+-        {
+-            if (sDialogFocus + 1 < sDialogButtonCount)
+-                sDialogFocus++;
+-        }
+-        else if (pressed & KEY_A)
+-        {
+-            u32 action = sDialogButtons[sDialogFocus];
+-            sDialogOpen = false;
+-            if (action != ACTION_CANCEL)
+-            {
+-                sResident->saveStates.slot = sCursor;
+-                sResident->saveStates.menuRequest =
+-                    action == ACTION_LOAD ? RTS_MENU_REQUEST_LOAD : RTS_MENU_REQUEST_SAVE;
+-                return false;
+-            }
+-        }
+-        return true;
+-    }
+-    if (pressed & KEY_B)
+-        return false;
+-    if (!sStatesAvailable)
+-        return true;
+-    // The cards are a 2x2 grid.
+-    if (pressed & (KEY_LEFT | KEY_RIGHT))
+-        sCursor ^= 1;
+-    else if (pressed & (KEY_UP | KEY_DOWN))
+-        sCursor ^= 2;
+-    else if (pressed & KEY_A)
+-        ui_openDialog();
+-    return true;
+-}
+diff --git a/source/savestates/parasite/saveStatesParasite.h b/source/savestates/parasite/saveStatesParasite.h
+index 01ac012..01d1e61 100644
+--- a/source/savestates/parasite/saveStatesParasite.h
++++ b/source/savestates/parasite/saveStatesParasite.h
+@@ -12,7 +12,6 @@
+ #include "resident7_bin.h"
+ #include "residentLite_bin.h"
+ #include "theme.h"
+-#include "screens.h"
+ 
+ #define NDS_HEADER_TWL_ARM7I_ROM_OFFSET     0x1D0 // nds_header_twl_t::arm7iRomOffset
+ #define NDS_HEADER_TWL_TITLE_ID_OFFSET      0x230 // nds_header_twl_t::titleId
+@@ -134,13 +133,23 @@ static inline bool saveStates_prepareRuns(const char* path, u32 size, bool creat
+     return ok;
+ }
+ 
+-/// @brief Prepares what the menu needs to draw its own interface (see savestates/menu/canvas.c): the colors of the
+-///        theme of Pico Launcher and the file where the menu keeps the VRAM bank it borrows (without it the menu has
+-///        the look of Pico Cheat Menu), and the screens of a save or load (without them, a save or load shows colors).
++static inline bool saveStates_hasScreens()
++{
++    FIL file;
++    if (f_open(&file, RTS_MENU_SCREENS_PATH, FA_READ) != FR_OK)
++        return false;
++    alignas(4) u32 header[3];
++    UINT read = 0;
++    bool ok = f_read(&file, header, sizeof(header), &read) == FR_OK && read == sizeof(header) &&
++        header[0] == RTS_SCREENS_MAGIC && header[1] == RTS_SCREENS_VERSION && header[2] == RTS_SCREEN_COUNT;
++    f_close(&file);
++    return ok;
++}
++
++/// @brief Prepares what the menu needs to draw its own interface (see savestates/menu/canvas.c): the file where the menu keeps the VRAM bank it borrows, and the screens of a save or load (without them, a save or load shows colors).
+ static inline void saveStates_prepareMenuFiles(cheat_menu_resident_t* resident)
+ {
+     rts_resident_t* saveStates = &resident->saveStates;
+-    theme_getMenuColors(saveStates->menuColors);
+     saveStates->swapRunCount = 0;
+     saveStates->screensRunCount = 0;
+     FRESULT made = f_mkdir(RTS_MENU_DIRECTORY);
+@@ -148,8 +157,7 @@ static inline void saveStates_prepareMenuFiles(cheat_menu_resident_t* resident)
+     {
+         saveStates_prepareRuns(RTS_MENU_SWAP_PATH, RTS_MENU_SWAP_SIZE, true, saveStates->swapRuns,
+             RTS_MENU_MAX_FILE_RUNS, &saveStates->swapRunCount);
+-        // The screens of a save or load, with the colors of the theme.
+-        if (screens_prepare(saveStates->menuColors))
++        if (saveStates_hasScreens())
+         {
+             saveStates_prepareRuns(RTS_MENU_SCREENS_PATH, RTS_SCREENS_SECTORS * RTS_SECTOR_SIZE, false,
+                 saveStates->screensRuns, RTS_MENU_MAX_FILE_RUNS, &saveStates->screensRunCount);
+diff --git a/source/savestates/parasite/screens.cpp b/source/savestates/parasite/screens.cpp
+deleted file mode 100644
+index 3cd5fde..0000000
+--- a/source/savestates/parasite/screens.cpp
++++ /dev/null
+@@ -1,180 +0,0 @@
+-// The screens that a save or load shows instead of the game (RTS_SCREEN_*), drawn with the colors of the theme of
+-// Pico Launcher and kept in RTS_MENU_SCREENS_PATH.
+-//
+-// The resident part has no room for fonts, so the parasite draws the screens before the game starts and the resident
+-// part only copies one to the screen. They are drawn again only when the colors change (another theme) or the file
+-// is missing.
+-
+-#include "common.h"
+-#include <stdlib.h>
+-#include <string.h>
+-#include "ParasiteDefinitions.h"
+-#include "../common/gfx.h"
+-#include "../common/logo.h"
+-#include "screens.h"
+-#include "theme.h"
+-
+-#define ICON_X                  128
+-#define ICON_Y                  64
+-#define ICON_RADIUS             26
+-
+-typedef struct
+-{
+-    u32 magic;
+-    u32 version;
+-    u32 count;
+-    u16 colors[RTS_MENU_COLOR_COUNT + 2]; // the menu colors and the two error colors
+-} rts_screens_header_t;
+-
+-enum
+-{
+-    ICON_DOWN,
+-    ICON_UP,
+-    ICON_CHECK,
+-    ICON_WARNING,
+-    ICON_CROSS
+-};
+-
+-typedef struct
+-{
+-    const char* title;
+-    const char* detail;
+-    u8 icon;
+-} screen_t;
+-
+-static const screen_t sScreens[RTS_SCREEN_COUNT] =
+-{
+-    { "Saving...", "Do not turn off the console", ICON_DOWN },
+-    { "Loading...", "Do not turn off the console", ICON_UP },
+-    { "Saved", "The state is in its slot", ICON_CHECK },
+-    { "Saved without the sound", "The sound part of this game could not be saved", ICON_WARNING },
+-    { "Loaded", "Back to the saved moment", ICON_CHECK },
+-    { "Loaded without the sound", "The sound part is not in this state", ICON_WARNING },
+-    { "Not saved", "The game was busy. Try again", ICON_WARNING },
+-    { "Could not save", "Check the SD card", ICON_CROSS },
+-    { "Could not load", "The slot is empty or from another version", ICON_CROSS },
+-    { "Could not load", "Reading the SD card failed. Turn off the console", ICON_CROSS },
+-};
+-
+-static void stamp(int x, int y, int size, u16 color)
+-{
+-    gfx_fillRect(x - size / 2, y - size / 2, size, size, color);
+-}
+-
+-/// @brief A thick line, as squares along it.
+-static void line(int x0, int y0, int x1, int y1, int size, u16 color)
+-{
+-    int steps = abs(x1 - x0) > abs(y1 - y0) ? abs(x1 - x0) : abs(y1 - y0);
+-    for (int i = 0; i <= steps; i++)
+-        stamp(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, size, color);
+-}
+-
+-/// @brief An arrow down (or up) to the middle of the icon.
+-static void arrow(bool down, u16 color)
+-{
+-    int direction = down ? 1 : -1;
+-    gfx_fillRect(ICON_X - 2, down ? ICON_Y - 13 : ICON_Y - 2, 5, 15, color);
+-    for (int row = 0; row < 9; row++)
+-    {
+-        int width = 19 - 2 * row;
+-        gfx_fillRect(ICON_X - width / 2, ICON_Y + direction * (2 + row), width, 1, color);
+-    }
+-    gfx_fillRoundRect(ICON_X - 11, down ? ICON_Y + 13 : ICON_Y - 15, 23, 3, 1, color);
+-}
+-
+-static void drawIcon(u32 icon, const u16* colors, u16 error, u16 onError)
+-{
+-    u16 fill, mark;
+-    switch (icon)
+-    {
+-        case ICON_CHECK:
+-            fill = colors[RTS_MENU_COLOR_PRIMARY];
+-            mark = colors[RTS_MENU_COLOR_ON_PRIMARY];
+-            break;
+-        case ICON_WARNING:
+-            fill = colors[RTS_MENU_COLOR_ACCENT];
+-            mark = colors[RTS_MENU_COLOR_ON_ACCENT];
+-            break;
+-        case ICON_CROSS:
+-            fill = error;
+-            mark = onError;
+-            break;
+-        default:
+-            fill = colors[RTS_MENU_COLOR_SELECTED];
+-            mark = colors[RTS_MENU_COLOR_ON_SELECTED];
+-            break;
+-    }
+-    gfx_fillRoundRect(ICON_X - ICON_RADIUS, ICON_Y - ICON_RADIUS, 2 * ICON_RADIUS, 2 * ICON_RADIUS, ICON_RADIUS, fill);
+-    switch (icon)
+-    {
+-        case ICON_DOWN:
+-        case ICON_UP:
+-            arrow(icon == ICON_DOWN, mark);
+-            break;
+-        case ICON_CHECK:
+-            line(ICON_X - 11, ICON_Y, ICON_X - 4, ICON_Y + 7, 5, mark);
+-            line(ICON_X - 4, ICON_Y + 7, ICON_X + 11, ICON_Y - 8, 5, mark);
+-            break;
+-        case ICON_WARNING:
+-            gfx_fillRoundRect(ICON_X - 3, ICON_Y - 14, 6, 18, 3, mark);
+-            gfx_fillRoundRect(ICON_X - 3, ICON_Y + 8, 6, 6, 3, mark);
+-            break;
+-        default:
+-            line(ICON_X - 9, ICON_Y - 9, ICON_X + 9, ICON_Y + 9, 5, mark);
+-            line(ICON_X + 9, ICON_Y - 9, ICON_X - 9, ICON_Y + 9, 5, mark);
+-            break;
+-    }
+-}
+-
+-static void drawScreen(const screen_t* screen, const u16* colors, u16 error, u16 onError)
+-{
+-    gfx_fillRect(0, 0, GFX_WIDTH, GFX_HEIGHT, colors[RTS_MENU_COLOR_BACKGROUND]);
+-    drawIcon(screen->icon, colors, error, onError);
+-    gfx_drawTextCentered(FONT_TITLE, GFX_WIDTH / 2, 104, screen->title, colors[RTS_MENU_COLOR_TEXT], GFX_WIDTH - 16);
+-    gfx_drawTextCentered(FONT_BODY, GFX_WIDTH / 2, 124, screen->detail, colors[RTS_MENU_COLOR_TEXT_VARIANT],
+-        GFX_WIDTH - 16);
+-    // The logo and the name, centered together.
+-    int nameWidth = gfx_textWidth(FONT_BODY, "DSInGameMenu");
+-    int left = (GFX_WIDTH - (LOGO_14_SIZE + 5 + nameWidth)) / 2;
+-    gfx_drawMask(left, 170, LOGO_14_SIZE, LOGO_14_SIZE, kLogo14, colors[RTS_MENU_COLOR_PRIMARY]);
+-    gfx_drawText(FONT_BODY, left + LOGO_14_SIZE + 5, 170, "DSInGameMenu", colors[RTS_MENU_COLOR_OUTLINE], GFX_WIDTH);
+-}
+-
+-bool screens_prepare(const u16* colors)
+-{
+-    alignas(4) u8 sector[RTS_SECTOR_SIZE] = { };
+-    auto header = (rts_screens_header_t*)sector;
+-    header->magic = RTS_SCREENS_MAGIC;
+-    header->version = RTS_SCREENS_VERSION;
+-    header->count = RTS_SCREEN_COUNT;
+-    memcpy(header->colors, colors, RTS_MENU_COLOR_COUNT * sizeof(u16));
+-    theme_getErrorColors(&header->colors[RTS_MENU_COLOR_COUNT], &header->colors[RTS_MENU_COLOR_COUNT + 1]);
+-
+-    FIL file;
+-    if (f_open(&file, RTS_MENU_SCREENS_PATH, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
+-        return false;
+-    u32 size = RTS_SCREENS_SECTORS * RTS_SECTOR_SIZE;
+-    alignas(4) u8 existing[RTS_SECTOR_SIZE];
+-    UINT done = 0;
+-    bool current = f_size(&file) >= size && f_read(&file, existing, sizeof(existing), &done) == FR_OK &&
+-        done == sizeof(existing) && memcmp(existing, sector, sizeof(sector)) == 0;
+-    bool ok = true;
+-    if (!current)
+-    {
+-        // The images are drawn in the scratch memory of the parasite, which is free at this point.
+-        auto pixels = (u16*)PARASITE_SCRATCH_ADDRESS;
+-        gfx_setTarget(pixels, 0, GFX_HEIGHT);
+-        u32 imageSize = GFX_WIDTH * GFX_HEIGHT * sizeof(u16);
+-        ok = f_lseek(&file, 0) == FR_OK && f_write(&file, sector, sizeof(sector), &done) == FR_OK &&
+-            done == sizeof(sector);
+-        for (u32 i = 0; ok && i < RTS_SCREEN_COUNT; i++)
+-        {
+-            drawScreen(&sScreens[i], header->colors, header->colors[RTS_MENU_COLOR_COUNT],
+-                header->colors[RTS_MENU_COLOR_COUNT + 1]);
+-            ok = f_write(&file, pixels, imageSize, &done) == FR_OK && done == imageSize;
+-        }
+-        ok = ok && f_sync(&file) == FR_OK;
+-    }
+-    f_close(&file);
+-    return ok;
+-}
+diff --git a/source/savestates/parasite/screens.h b/source/savestates/parasite/screens.h
+deleted file mode 100644
+index 9e9b61e..0000000
+--- a/source/savestates/parasite/screens.h
++++ /dev/null
+@@ -1,9 +0,0 @@
+-#pragma once
+-
+-#include <nds/ndstypes.h>
+-#include "../common/SaveStates.h"
+-
+-/// @brief Makes sure that RTS_MENU_SCREENS_PATH holds the screens of a save or load with the given colors of the menu
+-///        (RTS_MENU_COLOR_*), drawing them again if needed. Needs the file system. Returns false if the file could not
+-///        be prepared.
+-bool screens_prepare(const u16* colors);
 diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
-index 13ed57e..39e1f52 100644
+index 13ed57e..53f369d 100644
 --- a/source/savestates/resident/saveState.c
 +++ b/source/savestates/resident/saveState.c
-@@ -38,7 +38,7 @@
+@@ -12,7 +12,7 @@
+ // The arm7 side is paused as well, through the arm7 part (savestates/resident7), which writes and reads its own memory;
+ // the messages in the FIFOs between the processors are part of the state. If the arm7 part does not answer, only the
+ // arm9 side is saved or loaded. The lower screen shows what happens (RTS_SCREEN_*: "Saving...", then the result until
+-// the buttons are released), with the images that the parasite prepares in the style of the menu. If they cannot be
++// the buttons are released). If they cannot be
+ // shown (no screens file, or the DS card slot is busy), both screens show a color instead: blue while the state is
+ // written or read, then green on success, yellow if the arm7 side was not included, or red on failure.
+ 
+@@ -23,6 +23,14 @@
+ #include "../common/stateFile.h"
+ #include "saveState.h"
+ 
++#define SCREEN_BACKGROUND       0x8000
++#define STRIP_LINE              169
++#define BAR_X                   70
++#define BAR_Y                   100
++#define BAR_WIDTH               116
++#define BAR_HEIGHT              2
++#define BAR_SHIFT               13
++#define BAR_STEP                256
+ #define REG_DISPCNT             (*(vu32*)0x04000000)
+ #define REG_DISPCNT_SUB         (*(vu32*)0x04001000)
+ #define REG_MASTER_BRIGHT       (*(vu16*)0x0400006C)
+@@ -38,7 +46,7 @@
  #define REG_IE                  (*(vu32*)0x04000210)
  #define REG_IF                  (*(vu32*)0x04000214)
  #define REG_WRAMCNT             (*(vu8*)0x04000247)
@@ -260,7 +4140,59 @@ index 13ed57e..39e1f52 100644
  #define REG_POWCNT1             (*(vu16*)0x04000304)
  #define REG_GXSTAT              (*(vu32*)0x04000600)
  #define REG_DISPCAPCNT          (*(vu32*)0x04000064)
-@@ -468,11 +468,10 @@ static void fillHeader(rts_state_header_t* header)
+@@ -267,9 +275,9 @@ static void restoreDisplay(const saved_display_t* display)
+     REG_DISPCNT_SUB = display->dispcntSub;
+ }
+ 
+-// The screens of a save or load (RTS_SCREEN_*), prepared by the parasite with the colors of the theme. A screen is read
++// The screens of a save or load (RTS_SCREEN_*). A screen is read
+ // into a VRAM bank (A-D) borrowed from the game and mapped to LCDC, which the main engine shows in VRAM display mode on
+-// the lower screen; the upper screen shows the background color of the theme. The contents of the bank go to the swap
++// the lower screen; the upper screen shows the background color. The contents of the bank go to the swap
+ // file of the menu meanwhile, unless they are not needed (during a load). Without the screens, the screens show the
+ // colors given for each step instead.
+ 
+@@ -287,10 +295,10 @@ static bool hasScreens(void)
+     return resident_header.saveStates.screensRunCount != 0;
+ }
+ 
+-/// @brief Shows the background color of the theme on both screens, or \p color without the screens.
++/// @brief Shows the background color on both screens, or \p color without the screens.
+ static void showBlank(u16 color)
+ {
+-    showColor(hasScreens() ? resident_header.saveStates.menuColors[RTS_MENU_COLOR_BACKGROUND] : color);
++    showColor(hasScreens() ? SCREEN_BACKGROUND : color);
+ }
+ 
+ static void* bankAddress(u32 bank)
+@@ -340,6 +348,8 @@ static void showScreen(u32 screen, u16 color)
+     if (bank < 4 && rts_transferRuns(resident_header.dldiDriver, saveStates->screensRuns, saveStates->screensRunCount,
+             1 + screen * RTS_SCREEN_SECTORS, RTS_SCREEN_SECTORS, bankAddress(bank), false))
+     {
++        rts_transferRuns(resident_header.dldiDriver, saveStates->screensRuns, saveStates->screensRunCount,
++            RTS_STRIP_SECTOR, RTS_STRIP_SECTORS, (u8*)bankAddress(bank) + STRIP_LINE * RTS_SECTOR_SIZE, false);
+         // The main engine shows the bank on the lower screen.
+         REG_POWCNT1 = (sScreenPowcnt | POWCNT1_LCD | POWCNT1_2D_MAIN) & ~POWCNT1_MAIN_ON_TOP;
+         REG_DISPCNT = DISPCNT_VRAM_DISPLAY | DISPCNT_VRAM_BANK(bank);
+@@ -350,6 +360,17 @@ static void showScreen(u32 screen, u16 color)
+     }
+ }
+ 
++static void showProgress(u32 sectors)
++{
++    if (sScreenBank >= 4)
++        return;
++    u32 width = sectors * BAR_WIDTH >> BAR_SHIFT;
++    vu16* line = (vu16*)bankAddress(sScreenBank) + BAR_Y * 256 + BAR_X;
++    for (u32 y = 0; y < BAR_HEIGHT; y++, line += 256)
++        for (u32 x = 0; x < width; x++)
++            line[x] = 0xFFFF;
++}
++
+ /// @brief Gives the borrowed bank back to the game, with its contents if they were kept. The screens show only the
+ ///        background color then.
+ static void returnScreenBank(void)
+@@ -468,11 +489,10 @@ static void fillHeader(rts_state_header_t* header)
      header->excludedEnd = (u32)resident->list + resident->list->length;
  }
  
@@ -274,7 +4206,57 @@ index 13ed57e..39e1f52 100644
  }
  
  static vu8* vramCntRegister(u32 bank)
-@@ -1144,10 +1143,8 @@ static void runLoad(void)
+@@ -711,6 +731,17 @@ static bool saveArm9Start(void)
+     return true;
+ }
+ 
++static bool writeRam(void)
++{
++    for (u32 done = 0; done < RTS_RAM_SIZE / RTS_SECTOR_SIZE; done += BAR_STEP)
++    {
++        if (!stateTransfer(RTS_SECTION_RAM + done, BAR_STEP, (void*)(RTS_RAM_ADDRESS + done * RTS_SECTOR_SIZE), true))
++            return false;
++        showProgress(done + BAR_STEP);
++    }
++    return true;
++}
++
+ /// @brief Writes the memory of the arm9 side and the registers section. Returns false if it failed.
+ static bool saveArm9Memory(void)
+ {
+@@ -734,7 +765,7 @@ static bool saveArm9Memory(void)
+         showScreen(RTS_SCREEN_SAVING, RTS_COLOR_BUSY);
+     }
+     ok = ok &&
+-        stateTransfer(RTS_SECTION_RAM, RTS_RAM_SIZE / RTS_SECTOR_SIZE, (void*)RTS_RAM_ADDRESS, true) &&
++        writeRam() &&
+         stateTransfer(RTS_SECTION_REGS, 1, sRegs.words, true);
+     *numberOfCheats = cheats;
+     return ok;
+@@ -936,9 +967,12 @@ static bool readRamRange(u32 start, u32 end)
+         if (inSector == 0 && end - start >= RTS_SECTOR_SIZE)
+         {
+             u32 count = (end - start) / RTS_SECTOR_SIZE;
++            if (count > BAR_STEP)
++                count = BAR_STEP;
+             if (!stateTransfer(sector, count, (void*)start, false))
+                 return false;
+             start += count * RTS_SECTOR_SIZE;
++            showProgress((start - RTS_RAM_ADDRESS) / RTS_SECTOR_SIZE);
+         }
+         else
+         {
+@@ -1086,7 +1120,8 @@ static void runLoad(void)
+     u32 excludedEnd = excludedStart + resident->list->length;
+     bool ok =
+         readRamRange(RTS_RAM_ADDRESS, excludedStart) &&
+-        readRamRange(excludedEnd, RTS_RAM_ADDRESS + RTS_RAM_SIZE) &&
++        readRamRange(excludedEnd, RTS_CARD_FILES_START) &&
++        readRamRange(RTS_CARD_FILES_END, RTS_RAM_ADDRESS + RTS_RAM_SIZE) &&
+         stateTransfer(RTS_SECTION_ITCM, RTS_ITCM_SIZE / RTS_SECTOR_SIZE, (void*)getItcmAddress(), false) &&
+         stateTransfer(RTS_SECTION_DTCM, RTS_DTCM_SIZE / RTS_SECTOR_SIZE, (void*)getDtcmAddress(), false);
+     returnScreenBank();
+@@ -1144,10 +1179,8 @@ static void runLoad(void)
  
  bool saveStates_tick(u32 keys, u32 previousKeys)
  {
@@ -287,3 +4269,123 @@ index 13ed57e..39e1f52 100644
      if (sSaveFrames == 0 && sLoadFrames == 0)
          return false;
  
+diff --git a/source/savestates/resident7/resident7.c b/source/savestates/resident7/resident7.c
+index f432c0e..24a7652 100644
+--- a/source/savestates/resident7/resident7.c
++++ b/source/savestates/resident7/resident7.c
+@@ -28,6 +28,22 @@
+ #define REG_IF                  (*(vu32*)0x04000214)
+ #define REG_TMCNT_L(n)          (*(vu16*)(0x04000100 + (n) * 4))
+ #define REG_TMCNT_H(n)          (*(vu16*)(0x04000102 + (n) * 4))
++#define REG_VCOUNT              (*(vu16*)0x04000006)
++#define REG_EXTKEYIN            (*(vu16*)0x04000136)
++#define REG_SPICNT              (*(vu16*)0x040001C0)
++#define REG_SPIDATA             (*(vu16*)0x040001C2)
++#define SPI_BUSY                (1 << 7)
++#define SPI_HOLD                (1 << 11)
++#define SPI_ENABLE              (1 << 15)
++#define POWER_READ              0x80
++#define POWER_BATTERY           1
++#define POWER_BATTERY_LOW       (1 << 0)
++#define POWER_LITE              4
++#define POWER_LITE_PRESENT      (1 << 6)
++#define POWER_LITE_CHARGER      (1 << 3)
++#define BATTERY_FULL            15
++#define BATTERY_LOW             3
++#define CLOCK_FRAMES            60
+ #define IRQ_TIMERS              (0xF << 3)
+ 
+ // The clock of the console (RTC), a serial device behind REG_RTCCNT.
+@@ -203,7 +219,6 @@ static u32 fromBcd(u32 value)
+ ///        Otherwise the register is left as the game had it.
+ static void readClock(cheat_menu_resident_t* resident)
+ {
+-    resident->saveStates.time = 0;
+     u8 saved = REG_RTCCNT;
+     if (saved & RTC_CS)
+         return;
+@@ -236,7 +251,10 @@ static void readClock(cheat_menu_resident_t* resident)
+     u32 minute = fromBcd(data[5] & 0x7F);
+     u32 second = fromBcd(data[6] & 0x7F);
+     if (year > 99 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59)
++    {
++        resident->saveStates.time = 0;
+         return;
++    }
+     resident->saveStates.date = year | (month << 8) | (day << 16);
+     resident->saveStates.time = hour | (minute << 8) | (second << 16) | RTS_TIME_VALID;
+ }
+@@ -247,6 +265,48 @@ static void waitWhileCommand(const cheat_menu_resident_t* resident, u32 command)
+ }
+ 
+ /// @brief Called by rts7_entry on every arm7 vblank.
++static u32 spiTransfer(u32 value, u32 hold)
++{
++    REG_SPICNT = SPI_ENABLE | hold;
++    REG_SPIDATA = value;
++    while (REG_SPICNT & SPI_BUSY);
++    return REG_SPIDATA & 0xFF;
++}
++
++static u32 readPower(u32 reg)
++{
++    spiTransfer(POWER_READ | reg, SPI_HOLD);
++    return spiTransfer(0, 0);
++}
++
++static void readBattery(cheat_menu_resident_t* resident)
++{
++    u16 saved = REG_SPICNT;
++    if (saved & (SPI_BUSY | SPI_HOLD))
++        return;
++    u32 battery = readPower(POWER_BATTERY) & POWER_BATTERY_LOW ? BATTERY_LOW : BATTERY_FULL;
++    u32 lite = readPower(POWER_LITE);
++    if ((lite & POWER_LITE_PRESENT) && (lite & POWER_LITE_CHARGER))
++        battery |= RTS_BATTERY_CHARGING;
++    REG_SPICNT = saved;
++    resident->saveStates.battery = battery | RTS_BATTERY_VALID;
++}
++
++static void readWhilePaused(cheat_menu_resident_t* resident, u32* lastLine, u32* frames)
++{
++    u32 line = REG_VCOUNT;
++    if (line == *lastLine)
++        return;
++    resident->saveStates.keysXY = ~REG_EXTKEYIN & (RTS_KEY_X | RTS_KEY_Y);
++    if (line < *lastLine && ++*frames == CLOCK_FRAMES)
++    {
++        *frames = 0;
++        readClock(resident);
++        readBattery(resident);
++    }
++    *lastLine = line;
++}
++
+ void rts7_tick(void)
+ {
+     cheat_menu_resident_t* resident = (cheat_menu_resident_t*)rts7_header.resident;
+@@ -261,14 +321,23 @@ void rts7_tick(void)
+     sRegs.regs.cpu.irqSp = rts7_irqSp;
+     muteSound();
+     // The date of a save, or the current date for the menu.
++    resident->saveStates.time = 0;
+     readClock(resident);
++    readBattery(resident);
++    resident->saveStates.keysXY = 0;
++    u32 lastLine = 0;
++    u32 frames = 0;
+     bool loaded = false;
+     resident->saveStates.arm7FifoCount = 0;
+     resident->saveStates.status = RTS_ARM7_STATUS_PAUSED;
+     while (true)
+     {
+         u32 command = resident->saveStates.command;
+-        if (command == RTS_ARM7_CMD_WRITE)
++        if (command == RTS_ARM7_CMD_PAUSE)
++        {
++            readWhilePaused(resident, &lastLine, &frames);
++        }
++        else if (command == RTS_ARM7_CMD_WRITE)
+         {
+             readRegisters(&sRegs.regs);
+             // The save is decided now: the messages that the arm9 sent are part of the state, and the arm9 sends them

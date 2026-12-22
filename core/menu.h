@@ -4,6 +4,8 @@
 #include "status.h"
 
 #define MENU_SLOTS 4
+#define MENU_MOST_ROWS 5
+#define MENU_WHEN_SIZE 13
 #define MENU_PICTURE_W 64
 #define MENU_PICTURE_H 48
 #define MENU_WOOD_H 64
@@ -72,6 +74,9 @@ typedef struct
 
 void menu_open(menu_t *menu, bool states, bool leave);
 int menu_rows(const menu_t *menu, menu_action_t *rows);
+const char *menu_name(menu_action_t row);
+const char *menu_question(menu_action_t asking);
+void menu_when(const menu_slot_t *slot, char *text);
 menu_action_t menu_keys(menu_t *menu, unsigned held, unsigned pressed);
 void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, const menu_t *before);
 void draw_notice(canvas_t *canvas, const menu_skin_t *skin, const char *title, const char *detail);

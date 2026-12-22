@@ -348,6 +348,20 @@ static void a_new_minute_repaints_the_same_as_drawing_it_all(void)
     }
 }
 
+static void dates_read_like_slot(void)
+{
+    char text[MENU_WHEN_SIZE];
+    menu_slot_t slot = { true, true, 26, 12, 21, 14, 5, NULL };
+    menu_when(&slot, text);
+    CHECK(strcmp(text, "DEC 21 14:05") == 0);
+    slot.day = 3;
+    menu_when(&slot, text);
+    CHECK(strcmp(text, "DEC 3 14:05") == 0);
+    slot.month = 13;
+    menu_when(&slot, text);
+    CHECK(text[0] == 0);
+}
+
 static void *load_font(const char *path, font_t *font)
 {
     FILE *file = fopen(path, "rb");
@@ -382,6 +396,7 @@ int main(void)
     every_page_stays_on_the_canvas();
     moving_repaints_the_same_as_drawing_it_all();
     rows_are_centered();
+    dates_read_like_slot();
     short_menus_sit_in_the_middle();
     battery_and_clock_sit_in_the_corners();
     the_footer_keeps_the_seated_cart();

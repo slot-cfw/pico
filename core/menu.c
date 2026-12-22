@@ -63,6 +63,40 @@ int menu_rows(const menu_t *menu, menu_action_t *rows)
     return count;
 }
 
+const char *menu_name(menu_action_t row)
+{
+    return row_names[row];
+}
+
+const char *menu_question(menu_action_t asking)
+{
+    return questions[asking];
+}
+
+static char *put_two(char *at, unsigned value)
+{
+    *at++ = '0' + value / 10 % 10;
+    *at++ = '0' + value % 10;
+    return at;
+}
+
+void menu_when(const menu_slot_t *slot, char *text)
+{
+    text[0] = 0;
+    if (!slot->used || !slot->dated || slot->month < 1 || slot->month > 12)
+        return;
+    memcpy(text, months[slot->month - 1], 3);
+    text[3] = ' ';
+    char *at = text + 4;
+    if (slot->day >= 10)
+        *at++ = '0' + slot->day / 10 % 10;
+    *at++ = '0' + slot->day % 10;
+    *at++ = ' ';
+    at = put_two(at, slot->hour);
+    *at++ = ':';
+    *put_two(at, slot->minute) = 0;
+}
+
 static menu_action_t ask(menu_t *menu, menu_action_t action)
 {
     menu->asking = action;
@@ -72,7 +106,7 @@ static menu_action_t ask(menu_t *menu, menu_action_t action)
 
 static menu_action_t rows_keys(menu_t *menu, unsigned pressed)
 {
-    menu_action_t rows[5];
+    menu_action_t rows[MENU_MOST_ROWS];
     int count = menu_rows(menu, rows);
     if (pressed & MENU_KEY_B)
         return MENU_RESUME;
@@ -201,7 +235,7 @@ static int rows_x(const menu_skin_t *skin, const menu_action_t *rows, int count)
 
 static void draw_row(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, int row)
 {
-    menu_action_t rows[5];
+    menu_action_t rows[MENU_MOST_ROWS];
     int count = menu_rows(menu, rows);
     int x = rows_x(skin, rows, count);
     int y = (BAND_Y - count * ROWS_STEP) / 2 + row * ROWS_STEP;
@@ -212,16 +246,9 @@ static void draw_row(canvas_t *canvas, const menu_skin_t *skin, const menu_t *me
     canvas_text_spaced(canvas, skin->small, x, y + (ROWS_STEP - font_height(skin->small)) / 2, row_names[rows[row]], chosen ? WHITE : FAINT, SPACE);
 }
 
-static char *put_two(char *at, unsigned value)
-{
-    *at++ = '0' + value / 10 % 10;
-    *at++ = '0' + value % 10;
-    return at;
-}
-
 static void draw_info(canvas_t *canvas, const menu_skin_t *skin, const menu_slot_t *slot, int index, int x, int y, uint16_t color)
 {
-    char text[8] = { '1' + index };
+    char text[MENU_WHEN_SIZE] = { '1' + index };
     canvas_text(canvas, skin->small, x, y, text, color);
     y += 19;
     if (!slot->used)
@@ -229,20 +256,13 @@ static void draw_info(canvas_t *canvas, const menu_skin_t *skin, const menu_slot
         canvas_text(canvas, skin->tiny, x, y, "EMPTY", color);
         return;
     }
-    if (!slot->dated || slot->month < 1 || slot->month > 12)
+    menu_when(slot, text);
+    int length = strlen(text);
+    if (length == 0)
         return;
-    memcpy(text, months[slot->month - 1], 3);
-    text[3] = ' ';
-    char *at = text + 4;
-    if (slot->day >= 10)
-        *at++ = '0' + slot->day / 10 % 10;
-    *at++ = '0' + slot->day % 10;
-    *at = 0;
+    canvas_text(canvas, skin->tiny, x, y + font_height(skin->tiny) + 1, text + length - 5, color);
+    text[length - 6] = 0;
     canvas_text(canvas, skin->tiny, x, y, text, color);
-    at = put_two(text, slot->hour);
-    *at++ = ':';
-    *put_two(at, slot->minute) = 0;
-    canvas_text(canvas, skin->tiny, x, y + font_height(skin->tiny) + 1, text, color);
 }
 
 static void draw_cell(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, int index)
@@ -294,7 +314,7 @@ void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, co
     }
     if (menu->page == PAGE_ROWS)
     {
-        menu_action_t rows[5];
+        menu_action_t rows[MENU_MOST_ROWS];
         int count = menu_rows(menu, rows);
         for (int row = 0; row < count; row++)
             if (all || row == menu->row || row == before->row)
