@@ -1,37 +1,25 @@
 # The Shelf
 
-## Getting around
+Move with <kbd>Left</kbd> / <kbd>Right</kbd> and press <kbd>A</kbd> to play. [Controls](controls.md) has the rest.
 
-| Button | Does |
-| --- | --- |
-| <kbd>Left</kbd> / <kbd>Right</kbd> | Move along the shelf. Hold to keep going |
-| <kbd>L</kbd> / <kbd>R</kbd> | Switch systems |
-| <kbd>A</kbd> | Insert the cart |
-| <kbd>START</kbd> | Open settings |
+## Systems
 
-The touch screen works too. Tap the middle cart to play it, or one beside it to move over.
+<kbd>L</kbd> / <kbd>R</kbd> switch between Nintendo DS, Game Boy Advance, Game Boy Color and Game Boy. Empty shelves are skipped.
 
-## The systems
+Each shelf loops, so going left from the first game takes you to the last. slot pico opens on the cart you were last on.
 
-There's one shelf per system, in this order:
+## Order and titles
 
-1. Nintendo DS
-2. Game Boy Advance
-3. Game Boy Color
-4. Game Boy
+Games are sorted by file name, and names starting with a number come first.
 
-Empty shelves are skipped. Each shelf loops, so going left from the first game takes you to the last.
-
-Games are sorted by file name, and names starting with a number come first. Anything in brackets, like `(USA)`, is left out of the title unless two games would end up with the same one.
-
-slot pico opens on the cart you were last on.
+Anything in brackets, like `(USA)`, is left out of the title unless two games would end up with the same one.
 
 ## The top screen
 
-The top screen shows the game's box and logo. A game without them shows its title. See [Customization](customizing.md) to add them.
+The top screen shows the game's box and logo, or its title if it doesn't have them. See [Customization](customizing.md#getting-them-onto-your-ds) to add them.
 
-The battery and clock sit at the bottom of the screen. A DS doesn't report its battery as a percentage, so there's no number.
+The battery has no percentage because a DS doesn't report one.
 
 ## Adding games
 
-New games show up the next time slot pico starts. See [Storage Reference](storage.md) for where they go.
+Put them in the right [folder](storage.md#games). They show up the next time slot pico starts.

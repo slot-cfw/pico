@@ -6,14 +6,9 @@ Drop a `.png` into `Labels/` with the same name as the ROM.
 
 e.g. `Labels/GBA/Metroid Fusion.png` goes with `Games/GBA/Metroid Fusion.gba`.
 
-| System | Folder |
-| --- | --- |
-| Nintendo DS | `Labels/NDS` |
-| Game Boy Advance | `Labels/GBA` |
-| Game Boy Color | `Labels/GBC` |
-| Game Boy | `Labels/GB` |
+The folders are `NDS`, `GBA`, `GBC` and `GB`. slot uses the same ones, so you can copy your labels over.
 
-These are the same folders slot uses, so labels you've already made carry over. You can make GBA, GBC and GB labels in the [Cart Studio](https://studio.slot-cfw.fyi).
+You can make GBA, GBC and GB labels in the [Cart Studio](https://studio.slot-cfw.fyi).
 
 ## Cart shells
 
@@ -23,14 +18,12 @@ These are the same folders slot uses, so labels you've already made carry over. 
 
 Labels are too big for a DS to open quickly, so the `labels` tool shrinks them on your computer. It comes with the [release](https://github.com/slot-cfw/slot-pico/releases/latest).
 
-With the card in your computer, open a terminal and give the tool the card's path:
+Put the card in your computer, open a terminal and give the tool the card's path:
 
 ```
 labels card /Volumes/CARD
 ```
 
-It also downloads box art and logos for the games on the card. Games are matched by a checksum worked out on your computer, and only the matching pictures are requested.
+It also downloads box art and logos for your games. Games are matched by a checksum worked out on your computer, and only the matching pictures are requested.
 
-Run it again whenever you add games or labels. It only redoes what changed.
-
-Without this step, games show a plain cart and their title.
+Run it again whenever you add games or labels. Without it, games show a plain cart and their title.

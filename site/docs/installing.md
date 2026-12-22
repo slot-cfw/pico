@@ -19,7 +19,7 @@ You need a DS Pico that already starts Pico Launcher, and its SD card in your co
 
     On the card, rename `_picoboot.nds` to `pico-launcher.nds`.
 
-    You can still open it from Settings, and you'll need it if you ever want to uninstall.
+    You can still open it from Settings.
 
 2.  Download the latest release
     { .step-title role="heading" aria-level="3" }
@@ -29,7 +29,7 @@ You need a DS Pico that already starts Pico Launcher, and its SD card in your co
 3.  Copy it onto the card
     { .step-title role="heading" aria-level="3" }
 
-    Unzip it and copy everything inside to the root of the card. Replace files when your computer asks.
+    Unzip it and copy everything inside to the root of the card. Replace any files that are already there.
 
 4.  Add the GBA files
     { .step-title role="heading" aria-level="3" }
@@ -58,4 +58,4 @@ Want labels and box art? See [Customization](guide/customizing.md).
 
 ## Uninstalling
 
-Delete `_picoboot.nds`, then rename `pico-launcher.nds` back to `_picoboot.nds`. Pico Launcher opens at startup again, and your games and saves stay where they are.
+Delete `_picoboot.nds`, then rename `pico-launcher.nds` back to `_picoboot.nds`. Your games and saves stay where they are.

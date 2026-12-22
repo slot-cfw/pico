@@ -6,7 +6,7 @@ hide:
 
 # Builder
 
-GBA games run in [GBARunner3](https://github.com/Gericom/GBARunner3), with a few changes so that ejecting brings you back to the shelf. GBARunner3 has no license that lets us share a copy, so this page makes yours in your browser. DS, GBC and GB games don't need it.
+GBA games need [GBARunner3](https://github.com/Gericom/GBARunner3), changed so that ejecting takes you back to the shelf. It has no license that lets me share a copy, so this page makes one in your browser.
 
 <link rel="stylesheet" href="assets/builder/builder.css">
 
@@ -26,4 +26,4 @@ GBA games run in [GBARunner3](https://github.com/Gericom/GBARunner3), with a few
 
 You also need your own GBA BIOS at `_gba/bios.bin`. See [Installing](installing.md) for the rest.
 
-See the [licenses and source](builder-tools.md) for the tools this page runs.
+[Licenses and source](builder-tools.md) for the tools this page runs.

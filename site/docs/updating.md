@@ -18,9 +18,9 @@ hide:
 
     Unzip it, copy everything inside to the root of the card and replace the files that are there.
 
-    !!! warning "Don't rename anything this time"
+    !!! warning "Don't rename anything"
 
-        `pico-launcher.nds` is already the original Pico Launcher. Leave it alone.
+        Leave `pico-launcher.nds` alone. It's already the original Pico Launcher.
 
 3.  Update the GBA files
     { .step-title role="heading" aria-level="3" }

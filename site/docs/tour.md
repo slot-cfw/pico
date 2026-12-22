@@ -21,11 +21,11 @@ Press <kbd>A</kbd>, or tap the cart.<br>Listen for the click.
 
 ### DS Cards { #insert-ds data-clip="insert-ds" }
 
-DS cards leave the shelf and drop into the slot on the top screen.
+DS cards go in the slot on the top screen.
 
 ### Ejecting a Game { #eject data-clip="eject" }
 
-Hold <kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd> to eject.<br>You're back on the shelf, ready for the next one.
+Hold <kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd> to go back to the shelf.
 
 ### The In-Game Menu { #menu data-clip="menu" }
 
@@ -37,4 +37,4 @@ GBC and GB games get four slots each. <kbd>A</kbd> saves and <kbd>X</kbd> loads.
 
 ### Settings { #settings data-clip="settings" }
 
-Press <kbd>START</kbd> on the shelf.<br>Pico Launcher is still there when you want it.
+Press <kbd>START</kbd> on the shelf.<br>You can open Pico Launcher from here too.

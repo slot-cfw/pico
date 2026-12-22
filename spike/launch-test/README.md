@@ -1,18 +1,38 @@
 # Launch test and patches
 
-The launch test proved that slot can start DS, GBA, GBC and GB games on a DS Pico and come back. The launcher has replaced it. `patches/` and `sdcard/` are still in use.
+The launch test was a first try at starting DS, GBA, GBC and GB games and coming back. The launcher has replaced it, but `patches/` and `sdcard/` are still in use.
 
-- `make` inside `skylyrac/blocksds:slim-latest` builds `slot-launch-test.nds`.
-- `sdcard/` holds the built emulators and DS menu that `tools/install.sh` copies to the card. It is not in Git: GBARunner3 has no license that allows sharing it.
+`make` in `skylyrac/blocksds:slim-latest` builds the test.
 
-`patches/` holds our changes to other projects. The emulators are built with `devkitpro/devkitarm:20241104`:
+`tools/install.sh` copies the emulators and DS menu from `sdcard/_slot`. It isn't in Git, because GBARunner3 has no license that lets us share it.
 
-- GBARunner3 `ecaa817`: `node builder/edits.mjs apply GBARUNNER3 spike/launch-test/patches/gbarunner3-exit.edits`, then `make -C code`
-- GameYob `db090e1` (branch `v0.5-hotfix`): `make gameyob.nds`, with `core/` mounted as `arm9/slot` and `build/menu/` as `arm9/skin`. Run `tools/menu.sh` first.
-- DSInGameMenu `0bb7d4e`, the DS game menu: `make PICO_PLATFORM=DSPICO` in `source/` with `skylyrac/blocksds:slim-v1.20.0`, with `core/` mounted as `source/slot` and `build/menu/` as `source/skin`. `picoLoader7.bin` and `picoLoader9_DSPICO.bin` go to `_slot/menu/`, the second as `picoLoader9.bin`.
+## Building the emulators and DS menu
 
-`tools/menu.sh` also writes `_slot/menu/screens/screens.bin`. When its version changes, build and install the launcher, GameYob and DSInGameMenu together.
+Run `tools/menu.sh` first. It makes `build/menu/` and `_slot/menu/screens/screens.bin`.
 
-GBARunner3 has no license, so `gbarunner3-exit.edits` holds only positions and the lines we add, never its own code. Write it with `edits.mjs make`, not `git diff`. The licenses of the other projects are in `licenses/`; `picoLoader7.h` is from Pico Loader.
+| Project | Commit | Image | Command |
+|---|---|---|---|
+| GBARunner3 | `ecaa817` | `devkitpro/devkitarm:20241104` | `make -C code` |
+| GameYob | `db090e1` (`v0.5-hotfix`) | `devkitpro/devkitarm:20241104` | `make gameyob.nds` |
+| DSInGameMenu | `0bb7d4e` | `skylyrac/blocksds:slim-v1.20.0` | `make PICO_PLATFORM=DSPICO` in `source/` |
 
-`patches/usb.patch` is a shelved try at installing builds over USB, for the `mass-storage` example in `LNH-team/dspico-usb-examples` `651084b`. It connected twice on a New 2DS XL, then stopped connecting.
+GBARunner3 is patched with a script instead of `git apply`:
+
+```
+node builder/edits.mjs apply GBARUNNER3 spike/launch-test/patches/gbarunner3-exit.edits
+```
+
+GameYob and DSInGameMenu use the menu code in this repository, so mount it when you build them:
+
+| Folder | In GameYob | In DSInGameMenu |
+|---|---|---|
+| `core/` | `arm9/slot` | `source/slot` |
+| `build/menu/` | `arm9/skin` | `source/skin` |
+
+From DSInGameMenu, copy `picoLoader7.bin` to `_slot/menu/`, and `picoLoader9_DSPICO.bin` to `_slot/menu/picoLoader9.bin`.
+
+If the version of `screens.bin` changes, build and install the launcher, GameYob and DSInGameMenu together.
+
+## Shelved
+
+`patches/usb.patch` was a try at installing builds over USB, for the `mass-storage` example in `LNH-team/dspico-usb-examples` `651084b`. It connected twice on a New 2DS XL, then stopped connecting.

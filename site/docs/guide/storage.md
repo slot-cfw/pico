@@ -1,17 +1,5 @@
 # Storage Reference
 
-## The folders
-
-| Path | What's in it |
-| --- | --- |
-| `Games/NDS`, `Games/GBA`, `Games/GBC`, `Games/GB` | Your games and their saves |
-| `Labels/` | Your cart labels |
-| `_picoboot.nds` | slot pico |
-| `pico-launcher.nds` | The original Pico Launcher |
-| `_pico/` | Pico Loader, which starts games |
-| `_gba/bios.bin` | Your GBA BIOS |
-| `_slot/` | Everything else slot pico needs or makes |
-
 ## Games
 
 | Folder | Takes |
@@ -21,7 +9,7 @@
 | `Games/GBC` | `.gbc`, `.gb` |
 | `Games/GB` | `.gb`, `.gbc` |
 
-The folder decides which shelf a game goes on. Put games right in it, because slot pico doesn't look inside subfolders.
+The folder decides which shelf a game goes on. slot pico doesn't look inside subfolders.
 
 ## Saves and states
 
@@ -37,17 +25,23 @@ If you rename a game, rename its save and states to match.
 
 ## Restoring a backup
 
-`_slot/backups/` holds up to two copies of each save: `<game>.sav` is the newest and `<game>.previous.sav` the one before it.
+In `_slot/backups/`, `<game>.sav` is the newest copy and `<game>.previous.sav` is the one before it.
 
 Copy the one you want next to the game and name it `<game>.sav`.
 
-## Inside `_slot`
+## Everything else
 
-| Path | What it holds |
+| Path | What's in it |
 | --- | --- |
-| `GBARunner3.nds`, `gameyob.nds` | The GBA and Game Boy emulators |
-| `menu/` | The DS in-game menu |
-| `labels/`, `art/` | Converted labels, box art and logos |
-| `settings.txt` | Your settings |
-| `last.txt` | The cart you were last on |
-| `told.txt` | Games you've been told can't eject |
+| `Labels/` | Your cart labels |
+| `_picoboot.nds` | slot pico |
+| `pico-launcher.nds` | The original Pico Launcher |
+| `_pico/` | Pico Loader, which starts games |
+| `_gba/bios.bin` | Your GBA BIOS |
+| `_slot/GBARunner3.nds` | The GBA emulator |
+| `_slot/gameyob.nds` | The GBC and GB emulator |
+| `_slot/menu/` | The DS in-game menu |
+| `_slot/labels/`, `_slot/art/` | Converted labels, box art and logos |
+| `_slot/settings.txt` | Your settings |
+| `_slot/last.txt` | The cart you were last on |
+| `_slot/told.txt` | Games you've been told can't eject |
