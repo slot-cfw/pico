@@ -59,6 +59,18 @@ index d811c4d..759152b 100644
 +
 +void setMenuOn(bool on);
 +void dropConsole();
+diff --git a/arm9/include/gbgfx.h b/arm9/include/gbgfx.h
+index 7af9a3a..b5eefad 100644
+--- a/arm9/include/gbgfx.h
++++ b/arm9/include/gbgfx.h
+@@ -10,6 +10,7 @@ extern volatile int dsFrameCounter;
+ extern int interruptWaitMode;
+ extern int scaleMode;
+ extern int scaleFilter;
++extern int SCALE_BGX, SCALE_BGY, SCALE_PA, SCALE_PD;
+ extern u8 gfxMask;
+ extern volatile int loadedBorderType;
+ extern bool customBorderExists;
 diff --git a/arm9/include/inputhelper.h b/arm9/include/inputhelper.h
 index 0d3c1bf..eecc940 100644
 --- a/arm9/include/inputhelper.h
@@ -106,7 +118,7 @@ index 0000000..4f6424b
 +
 +void slotMenuOpen();
 diff --git a/arm9/source/console.cpp b/arm9/source/console.cpp
-index 1a766d8..24f9d53 100644
+index 1a766d8..ad01928 100644
 --- a/arm9/source/console.cpp
 +++ b/arm9/source/console.cpp
 @@ -71,8 +71,6 @@ void suspendFunc(int value) {
@@ -149,7 +161,35 @@ index 1a766d8..24f9d53 100644
  bool isMenuOn() {
      return menuOn;
  }
-@@ -849,7 +853,9 @@ void setupUnscaledScreens() {
+@@ -782,7 +786,8 @@ void enableConsoleBacklight() {
+ 
+ // 2 frames delay
+ void setupScaledScreens2() {
+-    REG_DISPCNT &= ~(3<<16); // Disable main display
++    REG_MASTER_BRIGHT = 0x8010;
++    REG_DISPCNT = (REG_DISPCNT & ~(15<<16)) | 1<<16;
+     REG_DISPCNT_SUB |= 1<<16; // Enable sub display
+     if (gameScreen == 0)
+         lcdMainOnBottom();
+@@ -791,6 +796,7 @@ void setupScaledScreens2() {
+     powerOn(backlights[gameScreen]);
+ 
+     refreshScaleMode();
++    REG_MASTER_BRIGHT_SUB = 0;
+ }
+ 
+ // 1 frame delay
+@@ -798,8 +804,7 @@ void setupScaledScreens1() {
+     powerOff(backlights[!gameScreen]);
+ 
+     if (!singleScreenMode) {
+-        // Disable sub screen for 1 frame
+-        REG_DISPCNT_SUB &= ~(3<<16);
++        REG_MASTER_BRIGHT_SUB = 0x8010;
+     }
+ 
+     // By next vblank, the scaled image will be ready.
+@@ -849,7 +854,9 @@ void setupUnscaledScreens() {
  
          if (!(fpsOutput || timeOutput || consoleDebugOutput || isMenuOn() || isFileChooserOn())) {
              screensToSet[!gameScreen] = false;
@@ -193,7 +233,7 @@ index 42a9d81..0135545 100644
  
      if (keyJustPressed(mapGbKey(KEY_SCALE))) {
 diff --git a/arm9/source/gbgfx.cpp b/arm9/source/gbgfx.cpp
-index 8c89ffa..8675a61 100644
+index 8c89ffa..2cd8546 100644
 --- a/arm9/source/gbgfx.cpp
 +++ b/arm9/source/gbgfx.cpp
 @@ -9,6 +9,7 @@
@@ -204,6 +244,15 @@ index 8c89ffa..8675a61 100644
  #include "mmu.h"
  #include "gbcpu.h"
  #include "main.h"
+@@ -106,7 +107,7 @@ volatile int loadedBorderType; // This is read from hblank
+ bool customBorderExists = true;
+ bool sgbBorderLoaded;
+ 
+-int SCALE_BGX, SCALE_BGY;
++int SCALE_BGX, SCALE_BGY, SCALE_PA, SCALE_PD;
+ 
+ bool lastScreenDisabled;
+ bool screenDisabled;
 @@ -426,7 +427,8 @@ void hblankHandler()
  // Triggered on line 235, middle of vblank
  void vcountHandler() {
@@ -223,8 +272,26 @@ index 8c89ffa..8675a61 100644
          if (filterFlip) {
              REG_BG2X_SUB = SCALE_BGX - (1<<5);
              REG_BG2Y_SUB = SCALE_BGY - (1<<5);
+@@ -559,8 +561,6 @@ void initGFX()
+     int mode = (loadedBorderType == BORDER_CUSTOM ? MODE_3_2D : MODE_0_2D);
+     videoSetMode(mode | DISPLAY_BG0_ACTIVE | DISPLAY_BG1_ACTIVE | DISPLAY_BG2_ACTIVE | DISPLAY_BG3_ACTIVE |
+             DISPLAY_WIN0_ON | DISPLAY_WIN1_ON | DISPLAY_SPR_1D);
+-    if (sharedData->scalingOn)
+-        REG_DISPCNT &= ~(3<<16); // Main display is disabled when scaling is on
+ 
+     memset(vram[0], 0, 0x2000);
+     memset(vram[1], 0, 0x2000);
+@@ -939,6 +939,8 @@ void refreshScaleMode() {
+     REG_BLDCNT_SUB = 1<<2 | 1<<11 | 1<<6;
+     REG_BLDALPHA_SUB = 8 | 8<<8;
+ 
++    SCALE_PA = BG2PA;
++    SCALE_PD = BG2PD;
+     REG_BG2X_SUB = SCALE_BGX;
+     REG_BG2Y_SUB = SCALE_BGY;
+     REG_BG2PA_SUB = BG2PA;
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..2234391 100644
+index b324137..eb364d2 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
 @@ -25,12 +25,19 @@
@@ -255,7 +322,7 @@ index b324137..2234391 100644
      "Main",
      {KEY_GB_A,KEY_GB_B,KEY_GB_SELECT,KEY_GB_START,KEY_GB_RIGHT,KEY_GB_LEFT,KEY_GB_UP,KEY_GB_DOWN,
 -        KEY_MENU,KEY_FAST_FORWARD,KEY_SAVE,KEY_SCALE,KEY_MENU}
-+        KEY_NONE,KEY_NONE,KEY_SAVE,KEY_SCALE,KEY_NONE}
++        KEY_NONE,KEY_NONE,KEY_SAVE,KEY_NONE,KEY_NONE}
  };
  
  std::vector<KeyConfig> keyConfigs;
@@ -514,26 +581,59 @@ index b324137..2234391 100644
      file = fopen(statename, "r");
  
 diff --git a/arm9/source/main.cpp b/arm9/source/main.cpp
-index 5c8bbbb..2a22ee2 100644
+index 5c8bbbb..965a86c 100644
 --- a/arm9/source/main.cpp
 +++ b/arm9/source/main.cpp
-@@ -140,7 +140,9 @@ void initializeGameboy() {
+@@ -21,10 +21,19 @@
+ #include "gbs.h"
+ #include "common.h"
+ 
++extern "C" {
++#include "store.h"
++}
++
+ extern time_t rawTime;
+ extern time_t lastRawTime;
+ 
+ volatile SharedData* sharedData;
++static bool skipAutomaticState = false;
++
++static bool isHeldA() {
++    return !(REG_KEYINPUT & KEY_A);
++}
+ 
+ // This is used to signal sleep mode starting or ending.
+ void fifoValue32Handler(u32 value, void* user_data) {
+@@ -140,7 +149,11 @@ void initializeGameboy() {
      initSND();
  
      if (!gbsMode && !probingForBorder && suspendStateExists) {
 -        loadState(-1);
-+        if (loadState(-1) != 0)
++        if (skipAutomaticState && isHeldA())
++            forceReleaseKey(KEY_A);
++        else if (loadState(-1) != 0)
 +            setAsideState(-1);
 +        suspendStateExists = false;
      }
  
      if (gbsMode)
+@@ -221,6 +234,10 @@ int main(int argc, char* argv[])
+     initInput();
+     setMenuDefaults();
+     readConfigFile();
++    settings_t settings;
++    settings_read("fat:", &settings);
++    setMenuOption("Scaling", settings.screen_size);
++    skipAutomaticState = isHeldA();
+     swiWaitForVBlank();
+     swiWaitForVBlank();
+     // initGFX is called in initializeGameboy, but I also call it from here to
 diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
 new file mode 100644
-index 0000000..c32db7e
+index 0000000..f0426d0
 --- /dev/null
 +++ b/arm9/source/slotmenu.cpp
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,230 @@
 +#include <nds.h>
 +#include <stdio.h>
 +#include <time.h>
@@ -589,6 +689,26 @@ index 0000000..c32db7e
 +    }
 +}
 +
++static void enlargeCapture(const u16* from, u16* to) {
++    const int offsets[4][2] = {{-32,-32}, {32,32}, {-32,32}, {32,-32}};
++    for (int y=0; y<SCREEN_H; y++) {
++        for (int x=0; x<SCREEN_W; x++) {
++            int r=0, g=0, b=0;
++            for (int i=0; i<4; i++) {
++                int fromX = (SCALE_BGX + x*SCALE_PA + offsets[i][0]) >> 8;
++                int fromY = (SCALE_BGY + y*SCALE_PD + offsets[i][1]) >> 8;
++                if (fromX < 0 || fromX >= SCREEN_W || fromY < 0 || fromY >= 144)
++                    continue;
++                u16 pixel = from[(24+fromY)*256 + fromX];
++                r += pixel & 31;
++                g += pixel>>5 & 31;
++                b += pixel>>10 & 31;
++            }
++            to[y*SCREEN_W+x] = OPAQUE | r/4 | g/4<<5 | b/4<<10;
++        }
++    }
++}
++
 +static void takePicture() {
 +    slotMenuCapturing = true;
 +    swiWaitForVBlank();
@@ -598,6 +718,11 @@ index 0000000..c32db7e
 +    for (int i=0; i<2 && (REG_DISPCAPCNT & DCAP_ENABLE); i++)
 +        swiWaitForVBlank();
 +    shrinkCapture(VRAM_C, current.picture);
++    if (scaleMode != 0 && !gbsMode) {
++        vramSetBankD(VRAM_D_LCD);
++        enlargeCapture(VRAM_C, VRAM_D);
++        REG_DISPCNT = (REG_DISPCNT & ~(15<<16)) | 2<<16 | 3<<18;
++    }
 +    vramSetBankC(VRAM_C_SUB_BG);
 +    slotMenuCapturing = false;
 +}
@@ -724,8 +849,10 @@ index 0000000..c32db7e
 +        if (loadState(menu.slot) != 0)
 +            showProblem("CAN'T LOAD STATE", "This state cannot be used.");
 +    }
-+    else if (action == MENU_RESET)
++    else if (action == MENU_RESET) {
++        saveGame();
 +        resetGameboy();
++    }
 +    else if (action == MENU_QUIT)
 +        returnToLauncher();
 +
