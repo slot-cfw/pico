@@ -8,8 +8,8 @@
 #define SLIDE_FRAMES 14
 #define CART_UNIT 256
 #define MIDDLE_X 128
-#define ROW_Y 52
-#define ROW_STEP 24
+#define ROW_Y 22
+#define ROW_STEP 23
 #define FOOTER_Y 160
 
 typedef struct
@@ -49,6 +49,10 @@ typedef struct
 typedef enum
 {
     ROW_VOLUME,
+    ROW_CONFIRM_LOAD,
+    ROW_EJECT_NDS,
+    ROW_EJECT_GBC,
+    ROW_EJECT_GB,
     ROW_PICO_LAUNCHER,
     ROW_COUNT,
 } settings_row_t;
@@ -66,5 +70,6 @@ const game_t *carousel_game(const carousel_t *carousel, int offset);
 action_t carousel_input(carousel_t *carousel, const input_t *input);
 void carousel_start_motion(carousel_t *carousel, motion_t motion);
 bool carousel_step(carousel_t *carousel, int frames);
+bool *settings_switch(settings_t *settings, int row);
 char footer_key(const input_t *input);
 settings_action_t settings_input(int *row, settings_t *settings, const input_t *input);

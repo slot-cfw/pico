@@ -8,6 +8,7 @@
 
 #define FILE_LIMIT (256 * 1024)
 #define STORE_PATH 320
+#define SETTINGS_ROOM 256
 
 typedef struct
 {
@@ -16,6 +17,24 @@ typedef struct
 } line_t;
 
 static const char *const volumes[VOLUME_COUNT] = { "off", "low", "medium", "high" };
+
+static const struct
+{
+    const char *key;
+    size_t offset;
+    bool normally;
+} switches[] = {
+    { "confirm_load", offsetof(settings_t, confirm_load), true },
+    { "save_on_eject_nds", offsetof(settings_t, save_on_eject) + SYSTEM_NDS * sizeof(bool), false },
+    { "save_on_eject_gbc", offsetof(settings_t, save_on_eject) + SYSTEM_GBC * sizeof(bool), true },
+    { "save_on_eject_gb", offsetof(settings_t, save_on_eject) + SYSTEM_GB * sizeof(bool), true },
+};
+#define SWITCH_COUNT (sizeof(switches) / sizeof(switches[0]))
+
+static bool *switch_of(settings_t *settings, size_t index)
+{
+    return (bool *)((char *)settings + switches[index].offset);
+}
 
 static void store_path(char *out, const char *root, const char *name)
 {
@@ -130,7 +149,10 @@ static bool line_is(const line_t *line, const char *text)
 
 void settings_read(const char *root, settings_t *settings)
 {
+    memset(settings, 0, sizeof(*settings));
     settings->volume = VOLUME_HIGH;
+    for (size_t i = 0; i < SWITCH_COUNT; i++)
+        *switch_of(settings, i) = switches[i].normally;
     char path[STORE_PATH];
     store_path(path, root, "settings.txt");
     size_t size;
@@ -139,11 +161,25 @@ void settings_read(const char *root, settings_t *settings)
     line_t line;
     line_t value;
     while (next_line(&at, &line))
+    {
         if (line_value(&line, "volume", &value))
             for (int i = 0; i < VOLUME_COUNT; i++)
                 if (line_is(&value, volumes[i]))
                     settings->volume = i;
+        for (size_t i = 0; i < SWITCH_COUNT; i++)
+            if (line_value(&line, switches[i].key, &value) && (line_is(&value, "on") || line_is(&value, "off")))
+                *switch_of(settings, i) = line_is(&value, "on");
+    }
     free(data);
+}
+
+static bool is_setting(const line_t *line)
+{
+    line_t value;
+    bool known = line_value(line, "volume", &value);
+    for (size_t i = 0; i < SWITCH_COUNT; i++)
+        known = known || line_value(line, switches[i].key, &value);
+    return known;
 }
 
 bool settings_write(const char *root, const settings_t *settings)
@@ -154,7 +190,7 @@ bool settings_write(const char *root, const settings_t *settings)
     store_path(path, root, "settings.txt");
     size_t size = 0;
     char *old = read_file_safely(path, &size);
-    char *fresh = malloc(size + 64);
+    char *fresh = malloc(size + SETTINGS_ROOM);
     if (!fresh)
     {
         free(old);
@@ -163,16 +199,19 @@ bool settings_write(const char *root, const settings_t *settings)
     size_t length = 0;
     const char *at = old;
     line_t line;
-    line_t value;
     while (next_line(&at, &line))
     {
-        if (line_value(&line, "volume", &value))
+        if (is_setting(&line))
             continue;
         memcpy(fresh + length, line.start, line.length);
         length += line.length;
         fresh[length++] = '\n';
     }
-    length += snprintf(fresh + length, 64, "volume=%s\n", volumes[settings->volume]);
+    const char *end = fresh + size + SETTINGS_ROOM;
+    length += snprintf(fresh + length, end - fresh - length, "volume=%s\n", volumes[settings->volume]);
+    settings_t copy = *settings;
+    for (size_t i = 0; i < SWITCH_COUNT; i++)
+        length += snprintf(fresh + length, end - fresh - length, "%s=%s\n", switches[i].key, *switch_of(&copy, i) ? "on" : "off");
     bool written = write_file_safely(path, fresh, length);
     free(fresh);
     free(old);

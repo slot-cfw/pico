@@ -16,6 +16,7 @@
 #include "plain_gbc_bin.h"
 #include "plain_nds_bin.h"
 #include "prelaunch.h"
+#include "request.h"
 #include "screens.h"
 #include "slot_ds_back_bin.h"
 #include "slot_ds_front_bin.h"
@@ -190,12 +191,14 @@ static bool may_start(const game_t *game)
     return true;
 }
 
-static void play(const game_t *game)
+static void play(const game_t *game, bool quietly)
 {
     if (!may_start(game))
         return;
     set_seated(game, true);
-    run_motion(MOTION_INSERT, game->system);
+    request_prepare(ROOT);
+    if (!quietly)
+        run_motion(MOTION_INSERT, game->system);
     const char *emulator = emulators[game->system];
     launch_t request = {
         .rom = emulator ? emulator : game->path,
@@ -244,7 +247,8 @@ static void run_settings(void)
         if (action == SETTINGS_CHANGED)
         {
             settings_write(ROOT, &settings);
-            sound_play(carousel.system, true, settings.volume);
+            if (row == ROW_VOLUME)
+                sound_play(carousel.system, true, settings.volume);
         }
     }
 }
@@ -286,6 +290,7 @@ static void open_library(void)
     settings_read(ROOT, &settings);
     if (!library_scan(&library, ROOT))
         stop("TOO MANY GAMES", "There is not enough memory to list them all.");
+    request_t request = request_take(ROOT);
     last_game_t last;
     bool found = last_game_read(ROOT, &last);
     carousel_init(&carousel, &library, found ? last.path : NULL);
@@ -294,8 +299,16 @@ static void open_library(void)
         return;
     last.seated = false;
     last_game_write(ROOT, &last);
-    if (game && strcmp(game->path + ROOT_LENGTH + 1, last.path) == 0)
-        run_motion(MOTION_EJECT, game->system);
+    if (!game || strcmp(game->path + ROOT_LENGTH + 1, last.path) != 0)
+        return;
+    if (request == REQUEST_RESTART)
+    {
+        play(game, true);
+        return;
+    }
+    run_motion(MOTION_EJECT, game->system);
+    if (request == REQUEST_STATE_FAILED)
+        ask("STATE NOT SAVED", "The state could not be saved. Your game's own save is safe.", NULL);
 }
 
 int main(void)
@@ -317,7 +330,7 @@ int main(void)
         system_id_t system = carousel.system;
         action_t action = carousel_input(&carousel, &input);
         if (action == ACTION_PLAY)
-            play(carousel_game(&carousel, 0));
+            play(carousel_game(&carousel, 0), false);
         else if (action == ACTION_OPEN_SETTINGS)
             run_settings();
         int frames = video_elapsed();

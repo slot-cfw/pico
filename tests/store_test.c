@@ -1,6 +1,8 @@
 #include "check.h"
 #include "store.h"
 
+#define SWITCHES "confirm_load=off\nsave_on_eject_nds=off\nsave_on_eject_gbc=off\nsave_on_eject_gb=off\n"
+
 static volume_t read_volume(const char *root)
 {
     settings_t settings;
@@ -28,7 +30,7 @@ static void round_trips_every_volume(void)
         CHECK(settings_write(root, &settings));
         CHECK((int)read_volume(root) == volume);
     }
-    CHECK(has_text(root, "_slot/settings.txt", "volume=high\n"));
+    CHECK(has_text(root, "_slot/settings.txt", "volume=high\n" SWITCHES));
     remove_tree(root);
 }
 
@@ -39,7 +41,7 @@ static void keeps_lines_it_does_not_know(void)
     CHECK(read_volume(root) == VOLUME_LOW);
     settings_t settings = { .volume = VOLUME_OFF };
     CHECK(settings_write(root, &settings));
-    CHECK(has_text(root, "_slot/settings.txt", "eject_gba=on\nlast\nvolume=off\n"));
+    CHECK(has_text(root, "_slot/settings.txt", "eject_gba=on\nlast\nvolume=off\n" SWITCHES));
     remove_tree(root);
 }
 
@@ -56,6 +58,32 @@ static void survives_power_loss_while_writing(void)
     CHECK(settings_write(root, &settings));
     CHECK(read_volume(root) == VOLUME_OFF);
     CHECK(access(in_root(root, "_slot/settings.txt.new"), F_OK) != 0);
+    remove_tree(root);
+}
+
+static void switches_have_the_agreed_defaults(void)
+{
+    const char *root = temp_root();
+    settings_t settings;
+    settings_read(root, &settings);
+    CHECK(settings.confirm_load && !settings.save_on_eject[SYSTEM_NDS]);
+    CHECK(settings.save_on_eject[SYSTEM_GBC] && settings.save_on_eject[SYSTEM_GB]);
+    put_text(root, "_slot/settings.txt", "confirm_load=maybe\nsave_on_eject_gb=\n");
+    settings_read(root, &settings);
+    CHECK(settings.confirm_load && settings.save_on_eject[SYSTEM_GB]);
+    remove_tree(root);
+}
+
+static void switches_survive_a_round_trip(void)
+{
+    const char *root = temp_root();
+    settings_t settings = { .volume = VOLUME_LOW, .save_on_eject = { [SYSTEM_NDS] = true } };
+    CHECK(settings_write(root, &settings) && settings_write(root, &settings));
+    settings_t read;
+    settings_read(root, &read);
+    CHECK(read.volume == VOLUME_LOW && !read.confirm_load && read.save_on_eject[SYSTEM_NDS]);
+    CHECK(!read.save_on_eject[SYSTEM_GBC] && !read.save_on_eject[SYSTEM_GB]);
+    CHECK(has_text(root, "_slot/settings.txt", "volume=low\nconfirm_load=off\nsave_on_eject_nds=on\nsave_on_eject_gbc=off\nsave_on_eject_gb=off\n"));
     remove_tree(root);
 }
 
@@ -122,6 +150,8 @@ int main(void)
     round_trips_every_volume();
     keeps_lines_it_does_not_know();
     survives_power_loss_while_writing();
+    switches_have_the_agreed_defaults();
+    switches_survive_a_round_trip();
     lost_writes_keep_the_old_settings();
     last_game_round_trips();
     rejects_a_damaged_last_game();

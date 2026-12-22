@@ -90,7 +90,7 @@ int main(int argc, char **argv)
         draw(&carousel, system_folder(system));
         carousel.slide = 0;
     }
-    settings_t settings = { VOLUME_MEDIUM };
+    settings_t settings = { .volume = VOLUME_MEDIUM, .confirm_load = true };
     draw_settings(&bottom, &theme, &settings, ROW_VOLUME);
     save("settings");
     draw_settings(&bottom, &theme, &settings, ROW_PICO_LAUNCHER);

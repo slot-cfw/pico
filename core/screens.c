@@ -15,8 +15,17 @@
 #define SPACE 1
 #define CHIP_Y 166
 #define TITLE_LINES 4
+#define MESSAGE_Y 52
 
 static const char *const volume_names[VOLUME_COUNT] = { "OFF", "LOW", "MEDIUM", "HIGH" };
+static const char *const row_names[ROW_COUNT] = {
+    [ROW_VOLUME] = "SOUND VOLUME",
+    [ROW_CONFIRM_LOAD] = "CONFIRM LOAD STATE",
+    [ROW_EJECT_NDS] = "SAVE ON EJECT DS",
+    [ROW_EJECT_GBC] = "SAVE ON EJECT GBC",
+    [ROW_EJECT_GB] = "SAVE ON EJECT GB",
+    [ROW_PICO_LAUNCHER] = "OPEN PICO LAUNCHER",
+};
 
 void draw_table(canvas_t *canvas, const theme_t *theme)
 {
@@ -157,17 +166,21 @@ static void draw_dark_table(canvas_t *canvas, const theme_t *theme)
 void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *settings, int row)
 {
     draw_dark_table(canvas, theme);
-    draw_row(canvas, theme, ROW_VOLUME, row == ROW_VOLUME, "SOUND VOLUME");
-    draw_row(canvas, theme, ROW_PICO_LAUNCHER, row == ROW_PICO_LAUNCHER, "OPEN PICO LAUNCHER");
-    const char *value = volume_names[settings->volume];
-    canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, ROW_VOLUME), value, row == ROW_VOLUME ? WHITE : FAINT, SPACE);
+    settings_t copy = *settings;
+    for (int i = 0; i < ROW_COUNT; i++)
+    {
+        draw_row(canvas, theme, i, row == i, row_names[i]);
+        const bool *at = settings_switch(&copy, i);
+        const char *value = i == ROW_VOLUME ? volume_names[settings->volume] : !at ? "" : *at ? "ON" : "OFF";
+        canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, i), value, row == i ? WHITE : FAINT, SPACE);
+    }
     draw_chips(canvas, theme, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);
 }
 
 void draw_message(canvas_t *canvas, const theme_t *theme, const char *title, const char *body, const char *left, const char *right)
 {
     draw_dark_table(canvas, theme);
-    canvas_text_spaced(canvas, theme->small, MENU_X, ROW_Y, title, WHITE, SPACE);
-    canvas_text_lines(canvas, theme->small, MENU_X, ROW_Y + font_height(theme->small) + 6, MENU_RIGHT - MENU_X, 5, body, FAINT);
+    canvas_text_spaced(canvas, theme->small, MENU_X, MESSAGE_Y, title, WHITE, SPACE);
+    canvas_text_lines(canvas, theme->small, MENU_X, MESSAGE_Y + font_height(theme->small) + 6, MENU_RIGHT - MENU_X, 5, body, FAINT);
     draw_chips(canvas, theme, left, right);
 }

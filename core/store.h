@@ -17,6 +17,8 @@ typedef enum
 typedef struct
 {
     volume_t volume;
+    bool confirm_load;
+    bool save_on_eject[SYSTEM_COUNT];
 } settings_t;
 
 typedef struct

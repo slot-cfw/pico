@@ -167,6 +167,31 @@ static settings_action_t change_volume(settings_t *settings, int step)
     return SETTINGS_CHANGED;
 }
 
+bool *settings_switch(settings_t *settings, int row)
+{
+    switch (row)
+    {
+    case ROW_CONFIRM_LOAD:
+        return &settings->confirm_load;
+    case ROW_EJECT_NDS:
+        return &settings->save_on_eject[SYSTEM_NDS];
+    case ROW_EJECT_GBC:
+        return &settings->save_on_eject[SYSTEM_GBC];
+    case ROW_EJECT_GB:
+        return &settings->save_on_eject[SYSTEM_GB];
+    default:
+        return NULL;
+    }
+}
+
+static settings_action_t turn(bool *at, bool on)
+{
+    if (*at == on)
+        return SETTINGS_STAY;
+    *at = on;
+    return SETTINGS_CHANGED;
+}
+
 static settings_action_t touch_settings(int *row, settings_t *settings, const input_t *input)
 {
     char key = footer_key(input);
@@ -180,6 +205,9 @@ static settings_action_t touch_settings(int *row, settings_t *settings, const in
         return SETTINGS_PICO_LAUNCHER;
     if (input->touch_x < VALUE_X)
         return SETTINGS_STAY;
+    bool *at = settings_switch(settings, touched);
+    if (at)
+        return turn(at, !*at);
     return change_volume(settings, input->touch_x < VALUE_MIDDLE ? -1 : 1);
 }
 
@@ -189,12 +217,15 @@ settings_action_t settings_input(int *row, settings_t *settings, const input_t *
         return SETTINGS_CLOSE;
     if (input->touched)
         return touch_settings(row, settings, input);
+    bool *at = settings_switch(settings, *row);
     if (input->up && *row > 0)
         (*row)--;
     else if (input->down && *row < ROW_COUNT - 1)
         (*row)++;
     else if (*row == ROW_VOLUME && input->left != input->right)
         return change_volume(settings, input->right ? 1 : -1);
+    else if (at && (input->a || input->left != input->right))
+        return turn(at, input->a ? !*at : input->right);
     else if (*row == ROW_PICO_LAUNCHER && input->a)
         return SETTINGS_PICO_LAUNCHER;
     return SETTINGS_STAY;
