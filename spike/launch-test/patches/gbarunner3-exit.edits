@@ -5,7 +5,7 @@ diff --git a/code/core/arm7/source/IpcServices/GbaSaveIpcService.cpp b/code/core
 +#define EJECT_FRAMES        30
 +#define EJECT_KEYS_LR       (3 << 8)
 +#define EJECT_KEY_Y         (1 << 1)
-@@ -19,0 +23,10 @@
+@@ -19,0 +23,12 @@
 +void GbaSaveIpcService::WatchEject()
 +{
 +    if (!_saveShared)
@@ -14,6 +14,8 @@ diff --git a/code/core/arm7/source/IpcServices/GbaSaveIpcService.cpp b/code/core
 +    _ejectFrames = held ? _ejectFrames + 1 : 0;
 +    if (_ejectFrames >= EJECT_FRAMES)
 +        _saveShared->ejectRequested = 1;
++    if (_saveShared->ejectRequested)
++        *(vu16*)0x04000500 = 0;
 +}
 +
 diff --git a/code/core/arm7/source/IpcServices/GbaSaveIpcService.h b/code/core/arm7/source/IpcServices/GbaSaveIpcService.h
@@ -184,7 +186,7 @@ diff --git a/code/core/arm9/source/LauncherExit.cpp b/code/core/arm9/source/Laun
 new file mode 100644
 --- /dev/null
 +++ b/code/core/arm9/source/LauncherExit.cpp
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,106 @@
 +#include "common.h"
 +#include <libtwl/ipc/ipcFifo.h>
 +#include <libtwl/ipc/ipcFifoSystem.h>
@@ -232,9 +234,27 @@ new file mode 100644
 +    return read;
 +}
 +
++static u32 darkerBrightness(u32 brightness)
++{
++    u32 level = brightness >> 14 == 2 ? brightness & 31 : 0;
++    return 0x8000 | (level < 14 ? level + 2 : 16);
++}
++
++static void darkenScreens(void)
++{
++    for (u32 i = 0; i < 8; i++)
++    {
++        while (*(vu16*)0x04000006 == 192);
++        while (*(vu16*)0x04000006 != 192);
++        *(vu16*)0x0400006C = darkerBrightness(*(vu16*)0x0400006C);
++        *(vu16*)0x0400106C = darkerBrightness(*(vu16*)0x0400106C);
++    }
++}
++
 +extern "C" void launcher_exit(void)
 +{
 +    *(vu32*)0x04000208 = 0;
++    darkenScreens();
 +    for (u32 i = 0; i < 4; i++)
 +    {
 +        *(vu32*)(0x040000B8 + i * 12) = 0;

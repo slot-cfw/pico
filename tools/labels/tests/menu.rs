@@ -31,3 +31,20 @@ fn menu_files_hold_only_what_the_menu_needs() {
     let size = tiny.len() + small.len() + wood.len();
     assert!(size < 16 * 1024, "{size}");
 }
+
+#[test]
+fn dark_wood_has_no_tint_that_stands_out() {
+    let dir = std::env::temp_dir().join(format!("labels-wood-{}", std::process::id()));
+    labels::write_menu(&dir).unwrap();
+    let wood = fs::read(dir.join("menu_wood.bin")).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let mut shades = BTreeSet::new();
+    for pixel in wood[32..].iter().flat_map(|b| [b & 15, b >> 4]) {
+        let at = usize::from(pixel) * 2;
+        let color = u16::from_le_bytes([wood[at], wood[at + 1]]);
+        let (r, g, b) = (color & 31, color >> 5 & 31, color >> 10 & 31);
+        assert!(r == g && g == b, "{r} {g} {b}");
+        shades.insert(r);
+    }
+    assert!(shades.len() > 2, "{shades:?}");
+}

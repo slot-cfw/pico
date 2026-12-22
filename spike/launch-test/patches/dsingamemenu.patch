@@ -2537,10 +2537,10 @@ index 0000000..734f160
 +    return (s32)(u32)__aeabi_idivmod(number, divisor);
 +}
 diff --git a/source/resident/resident.c b/source/resident/resident.c
-index de92636..518256b 100644
+index de92636..701559a 100644
 --- a/source/resident/resident.c
 +++ b/source/resident/resident.c
-@@ -20,6 +20,8 @@
+@@ -20,10 +20,16 @@
  
  #define REG_VCOUNT              (*(vu16*)0x04000006)
  #define REG_KEYINPUT            (*(vu16*)0x04000130)
@@ -2549,7 +2549,15 @@ index de92636..518256b 100644
  #define REG_ROMCTRL             (*(vu32*)0x040001A4)
  #define REG_EXMEMCNT            (*(vu16*)0x04000204)
  #define REG_IE                  (*(vu32*)0x04000210)
-@@ -49,6 +51,7 @@ u32 resident_swapWord(u32 value, vu32* address) __attribute__((visibility("hidde
+ #define REG_IF                  (*(vu32*)0x04000214)
++#define REG_MASTER_BRIGHT       (*(vu16*)0x0400006C)
++#define REG_MASTER_BRIGHT_SUB   (*(vu16*)0x0400106C)
++#define SCREEN_BLACK            0x8010
++#define DARKEN_FRAMES           8
+ 
+ #define EXMEMCNT_CARD_ARM7      (1 << 11)
+ #define ROMCTRL_BUSY            (1u << 31)
+@@ -49,9 +55,12 @@ u32 resident_swapWord(u32 value, vu32* address) __attribute__((visibility("hidde
  void resident_tick(void);
  
  static u32 sPreviousKeys;
@@ -2557,10 +2565,52 @@ index de92636..518256b 100644
  static u32 sOpenFrames;
  bool sDldiStarted; // DSInGameMenu: shared with the save states
  static u16 sSavedExmemcnt;
-@@ -122,6 +125,16 @@ static void openMenu(void)
++static bool sDark;
++static u16 sBrightness[2];
+ 
+ static void waitVBlank(void)
+ {
+@@ -122,16 +131,67 @@ static void openMenu(void)
      saveStates_afterMenu(arm7Paused); // DSInGameMenu
  }
  
++static u32 darkerBrightness(u32 brightness)
++{
++    u32 level = brightness >> 14 == 2 ? brightness & 31 : 0;
++    return 0x8000 | (level < 14 ? level + 2 : 16);
++}
++
++static bool tickLeaving(void)
++{
++    rts_resident_t* states = &resident_header.saveStates;
++    resident_flushCaches((const void*)&states->leaving, sizeof(u32));
++    if (!states->leaving)
++    {
++        if (sDark)
++        {
++            REG_MASTER_BRIGHT = sBrightness[0];
++            REG_MASTER_BRIGHT_SUB = sBrightness[1];
++        }
++        sDark = false;
++        return false;
++    }
++    if (!sDark)
++    {
++        sBrightness[0] = REG_MASTER_BRIGHT;
++        sBrightness[1] = REG_MASTER_BRIGHT_SUB;
++        for (u32 i = 0; i < DARKEN_FRAMES; i++)
++        {
++            waitVBlank();
++            REG_MASTER_BRIGHT = darkerBrightness(REG_MASTER_BRIGHT);
++            REG_MASTER_BRIGHT_SUB = darkerBrightness(REG_MASTER_BRIGHT_SUB);
++        }
++        sDark = true;
++    }
++    REG_MASTER_BRIGHT = SCREEN_BLACK;
++    REG_MASTER_BRIGHT_SUB = SCREEN_BLACK;
++    return true;
++}
++
 +static bool isXHeld(void)
 +{
 +    rts_resident_t* states = &resident_header.saveStates;
@@ -2574,8 +2624,10 @@ index de92636..518256b 100644
  /// @brief Called by resident_irqHook on every interrupt, before the game's handler runs.
  void resident_tick(void)
  {
-@@ -129,9 +142,11 @@ void resident_tick(void)
+     if (!(REG_IE & REG_IF & IRQ_VBLANK))
          return;
++    if (tickLeaving())
++        return;
      u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
      u32 hotkey = resident_header.hotkey;
 -    if ((keys & hotkey) == hotkey && (sPreviousKeys & hotkey) != hotkey)
@@ -2587,14 +2639,14 @@ index de92636..518256b 100644
      u32 previousKeys = sPreviousKeys;
      sPreviousKeys = keys;
      if (saveStates_tick(keys, previousKeys))
-@@ -146,4 +161,5 @@ void resident_tick(void)
+@@ -146,4 +206,5 @@ void resident_tick(void)
      unlockCard();
      // The menu returns once all keys are released.
      sPreviousKeys = 0;
 +    sPreviousCombo = false;
  }
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
-index 39acd8d..1f59dcc 100644
+index 39acd8d..4b7417b 100644
 --- a/source/savestates/common/SaveStates.h
 +++ b/source/savestates/common/SaveStates.h
 @@ -18,8 +18,8 @@
@@ -2686,7 +2738,7 @@ index 39acd8d..1f59dcc 100644
  
  /// @brief Colors of the menu (rts_resident_t::menuColors), from the theme of Pico Launcher: 15-bit, with bit 15 set
  ///        when the parasite could compute them.
-@@ -274,7 +288,10 @@ typedef struct __attribute__((aligned(32)))
+@@ -274,7 +288,11 @@ typedef struct __attribute__((aligned(32)))
      ///        read the clock (written by the arm7).
      volatile u32 date;
      volatile u32 time;
@@ -2694,11 +2746,12 @@ index 39acd8d..1f59dcc 100644
 +    volatile u32 battery;
 +    volatile u32 keysXY;
 +    volatile u32 canLeave;
-+    u32 padding1[2];
++    volatile u32 leaving;
++    u32 padding1;
      /// @brief Messages to the arm9 that the arm7 part sends when it continues (written by the arm9).
      volatile u32 arm9FifoCount;
      volatile u32 arm9Fifo[RTS_FIFO_WORDS];
-@@ -285,10 +302,9 @@ typedef struct __attribute__((aligned(32)))
+@@ -285,10 +303,9 @@ typedef struct __attribute__((aligned(32)))
      u32 slot;
      /// @brief RTS_MENU_REQUEST_*, set by the menu when it closes.
      u32 menuRequest;
@@ -2710,7 +2763,7 @@ index 39acd8d..1f59dcc 100644
      u32 padding3[3];
      /// @brief The sectors of the screens of a save or load, or 0 runs if there are none (set by the parasite).
      u32 screensRunCount;
-@@ -296,8 +312,7 @@ typedef struct __attribute__((aligned(32)))
+@@ -296,8 +313,7 @@ typedef struct __attribute__((aligned(32)))
      /// @brief The sectors of the VRAM file of the menu, or 0 runs if there is none (set by the parasite).
      u32 swapRunCount;
      rts_sector_run_t swapRuns[RTS_MENU_MAX_FILE_RUNS];
@@ -3201,7 +3254,7 @@ index 13ed57e..8d5c34b 100644
      if (request == RTS_MENU_REQUEST_SAVE)
          sSaveFrames = RTS_RETRY_FRAMES;
 diff --git a/source/savestates/resident7/resident7.c b/source/savestates/resident7/resident7.c
-index f432c0e..4b8710a 100644
+index f432c0e..77202cc 100644
 --- a/source/savestates/resident7/resident7.c
 +++ b/source/savestates/resident7/resident7.c
 @@ -12,6 +12,7 @@
@@ -3212,7 +3265,7 @@ index f432c0e..4b8710a 100644
  #include <nds/ndstypes.h>
  #include "CheatMenuDefinitions.h"
  #include "../common/stateFile.h"
-@@ -28,7 +29,36 @@
+@@ -28,7 +29,37 @@
  #define REG_IF                  (*(vu32*)0x04000214)
  #define REG_TMCNT_L(n)          (*(vu16*)(0x04000100 + (n) * 4))
  #define REG_TMCNT_H(n)          (*(vu16*)(0x04000102 + (n) * 4))
@@ -3246,18 +3299,20 @@ index f432c0e..4b8710a 100644
 +#define EXIT_PARK_MAGIC         0x4B524150
 +#define EXIT_REQUEST_FRAMES     5
 +#define EXIT_BLOCK              9
++#define LEAVING_FRAMES          12
  
  // The clock of the console (RTC), a serial device behind REG_RTCCNT.
  #define REG_RTCCNT              (*(vu8*)0x04000138)
-@@ -68,6 +98,7 @@ static union
+@@ -68,6 +99,8 @@ static union
  /// @brief SOUNDCNT of the game when the arm7 paused. While paused, the master volume is 0: nobody updates the channels,
  ///        so they would repeat the end of their buffers until the game continues.
  static u16 sSoundMasterCnt;
 +static u32 sEjectFrames;
++static u32 sLeavingFrames;
  
  static void muteSound(void)
  {
-@@ -203,7 +234,6 @@ static u32 fromBcd(u32 value)
+@@ -203,7 +236,6 @@ static u32 fromBcd(u32 value)
  ///        Otherwise the register is left as the game had it.
  static void readClock(cheat_menu_resident_t* resident)
  {
@@ -3265,7 +3320,7 @@ index f432c0e..4b8710a 100644
      u8 saved = REG_RTCCNT;
      if (saved & RTC_CS)
          return;
-@@ -236,7 +266,10 @@ static void readClock(cheat_menu_resident_t* resident)
+@@ -236,7 +268,10 @@ static void readClock(cheat_menu_resident_t* resident)
      u32 minute = fromBcd(data[5] & 0x7F);
      u32 second = fromBcd(data[6] & 0x7F);
      if (year > 99 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59)
@@ -3276,7 +3331,7 @@ index f432c0e..4b8710a 100644
      resident->saveStates.date = year | (month << 8) | (day << 16);
      resident->saveStates.time = hour | (minute << 8) | (second << 16) | RTS_TIME_VALID;
  }
-@@ -247,12 +280,108 @@ static void waitWhileCommand(const cheat_menu_resident_t* resident, u32 command)
+@@ -247,12 +282,134 @@ static void waitWhileCommand(const cheat_menu_resident_t* resident, u32 command)
  }
  
  /// @brief Called by rts7_entry on every arm7 vblank.
@@ -3359,6 +3414,27 @@ index f432c0e..4b8710a 100644
 +    *lastLine = line;
 +}
 +
++static void startLeaving(cheat_menu_resident_t* resident)
++{
++    muteSound();
++    sLeavingFrames = 1;
++    resident->saveStates.leaving = 1;
++}
++
++static void leave(cheat_menu_resident_t* resident)
++{
++    u32* exit = findExit();
++    if (exit && ++sLeavingFrames < LEAVING_FRAMES)
++        return;
++    if (exit && sLeavingFrames == LEAVING_FRAMES)
++        exit[EXIT_REQUEST_FRAMES] = 1;
++    if (exit && exit[EXIT_REQUEST_FRAMES] != 0)
++        return;
++    sLeavingFrames = 0;
++    resident->saveStates.leaving = 0;
++    unmuteSound();
++}
++
 +static void watchEject(cheat_menu_resident_t* resident)
 +{
 +    u32 keysXY = ~REG_EXTKEYIN & (RTS_KEY_X | RTS_KEY_Y);
@@ -3372,7 +3448,7 @@ index f432c0e..4b8710a 100644
 +        return;
 +    u32* exit = findExit();
 +    if (exit && exit[EXIT_REQUEST_FRAMES] == 0)
-+        exit[EXIT_REQUEST_FRAMES] = 1;
++        startLeaving(resident);
 +}
 +
  void rts7_tick(void)
@@ -3381,11 +3457,16 @@ index f432c0e..4b8710a 100644
      if (!resident)
          return;
      resident->saveStates.arm7Ticks++;
++    if (sLeavingFrames != 0)
++    {
++        leave(resident);
++        return;
++    }
 +    watchEject(resident);
      if (resident->saveStates.command != RTS_ARM7_CMD_PAUSE)
          return;
  
-@@ -261,14 +390,25 @@ void rts7_tick(void)
+@@ -261,14 +418,25 @@ void rts7_tick(void)
      sRegs.regs.cpu.irqSp = rts7_irqSp;
      muteSound();
      // The date of a save, or the current date for the menu.
@@ -3412,7 +3493,7 @@ index f432c0e..4b8710a 100644
          {
              readRegisters(&sRegs.regs);
              // The save is decided now: the messages that the arm9 sent are part of the state, and the arm9 sends them
-@@ -300,8 +440,11 @@ void rts7_tick(void)
+@@ -300,10 +468,13 @@ void rts7_tick(void)
              resident->saveStates.status = RTS_ARM7_STATUS_IDLE;
              rts7_resume(&sRegs.regs.cpu, sRegs.regs.cpu.irqSp);
          }
@@ -3420,8 +3501,10 @@ index f432c0e..4b8710a 100644
 +        else if (command == RTS_ARM7_CMD_RESUME || command == RTS_ARM7_CMD_RESUME_LOADED ||
 +            command == RTS_ARM7_CMD_RESUME_LEAVE)
          {
-+            if (command == RTS_ARM7_CMD_RESUME_LEAVE && exit)
-+                exit[EXIT_REQUEST_FRAMES] = 1;
              sendMessagesToArm9(resident);
              unmuteSound();
++            if (command == RTS_ARM7_CMD_RESUME_LEAVE && exit)
++                startLeaving(resident);
              resident->saveStates.status = RTS_ARM7_STATUS_IDLE;
+             return;
+         }

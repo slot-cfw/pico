@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use slot_ui::{ds_slot_back, ds_slot_front, slot_back, slot_front, SLOT_WALLPAPER_PNG};
@@ -109,32 +108,28 @@ pub fn assets() -> Vec<(&'static str, Vec<u8>)> {
 pub fn wood() -> Vec<u8> {
     const TOP: u32 = 84;
     const ROWS: u32 = 64;
-    let shades: Vec<[i32; 3]> = (0..ROWS * SCREEN_W)
+    const DIM: f32 = 9.0 / 32.0;
+    const DITHER: [[f32; 4]; 4] = [
+        [0.0, 8.0, 2.0, 10.0],
+        [12.0, 4.0, 14.0, 6.0],
+        [3.0, 11.0, 1.0, 9.0],
+        [15.0, 7.0, 13.0, 5.0],
+    ];
+    let shades: Vec<u8> = (0..ROWS * SCREEN_W)
         .map(|i| {
-            table_at(i % SCREEN_W, TOP + i / SCREEN_W)
-                .map(|c| (c * 31.0 / 255.0).round() as i32 * 9 / 32)
+            let (x, y) = (i % SCREEN_W, i / SCREEN_W);
+            let [r, g, b] = table_at(x, TOP + y);
+            let light = (0.3 * r + 0.59 * g + 0.11 * b) * 31.0 / 255.0 * DIM;
+            let step = (DITHER[(y % 4) as usize][(x % 4) as usize] + 0.5) / 16.0;
+            (light + step).clamp(0.0, 15.0) as u8
         })
         .collect();
-    let mut counts = BTreeMap::new();
-    for shade in &shades {
-        *counts.entry(*shade).or_insert(0u32) += 1;
-    }
-    let mut palette: Vec<_> = counts.into_iter().collect();
-    palette.sort_by_key(|(shade, count)| (std::cmp::Reverse(*count), *shade));
-    palette.truncate(16);
-    let nearest = |shade: &[i32; 3]| {
-        let far = |other: &[i32; 3]| (0..3).map(|c| (shade[c] - other[c]).pow(2)).sum::<i32>();
-        (0..palette.len())
-            .min_by_key(|i| far(&palette[*i].0))
-            .unwrap_or(0) as u8
-    };
     let mut out = Vec::new();
-    for i in 0..16 {
-        let [r, g, b] = palette.get(i).map_or([0; 3], |(shade, _)| *shade);
-        out.extend(((r | g << 5 | b << 10) as u16).to_le_bytes());
+    for shade in 0..16u16 {
+        out.extend((shade | shade << 5 | shade << 10).to_le_bytes());
     }
     for pair in shades.chunks(2) {
-        out.push(nearest(&pair[0]) | nearest(&pair[1]) << 4);
+        out.push(pair[0] | pair[1] << 4);
     }
     out
 }

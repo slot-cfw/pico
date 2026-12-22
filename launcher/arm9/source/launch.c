@@ -9,6 +9,7 @@
 #include "launch.h"
 #include "menu.h"
 #include "picoLoader7.h"
+#include "video.h"
 
 #define LOADER9_PATH "fat:/_pico/picoLoader9.bin"
 #define LOADER7_PATH "fat:/_pico/picoLoader7.bin"
@@ -70,7 +71,7 @@ static void show_loading(const uint16_t *pixels)
     swiWaitForVBlank();
     BG_PALETTE_SUB[0] = 0;
     REG_DISPCNT_SUB = 1 << 16;
-    lcdMainOnBottom();
+    lcdMainOnTop();
     REG_DISPCNT = 2 << 16 | 1 << 18;
 }
 
@@ -109,9 +110,12 @@ const char *launch(const launch_t *request)
     fifoGetValue32(HANDOFF_FIFO);
 
     if (request->loading)
+    {
+        video_settle();
         show_loading(request->loading);
+    }
     else
-        setBrightness(3, -16);
+        video_darken();
     REG_IME = 0;
     for (int i = 0; i < 4; i++)
         DMA_CR(i) = 0;

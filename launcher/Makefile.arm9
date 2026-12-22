@@ -1,4 +1,5 @@
 SOURCEDIRS := arm9/source ../core
 INCLUDEDIRS := include ../core
 BINDIRS := arm9/data
+LDFLAGS := -Wl,--wrap=vramDefault -Wl,-e,dark_start
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9arm7/Makefile.arm9

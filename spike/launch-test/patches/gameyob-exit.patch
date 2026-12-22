@@ -291,7 +291,7 @@ index 8c89ffa..2cd8546 100644
      REG_BG2Y_SUB = SCALE_BGY;
      REG_BG2PA_SUB = BG2PA;
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..b817060 100644
+index b324137..fe3a58f 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
 @@ -25,12 +25,19 @@
@@ -407,7 +407,7 @@ index b324137..b817060 100644
          siprintf(nameBuf, "%s.cht", basename);
          loadCheats(nameBuf);
  
-@@ -823,8 +804,42 @@ bool keyJustPressed(int key) {
+@@ -823,8 +804,56 @@ bool keyJustPressed(int key) {
  }
  
  int readKeysLastFrameCounter=0;
@@ -435,8 +435,22 @@ index b324137..b817060 100644
 +        request_put("fat:", REQUEST_STATE_FAILED);
 +}
 +
++static int darkerBrightness(int brightness) {
++    int level = brightness>>14 == 2 ? brightness & 31 : 0;
++    return 2<<14 | (level < 14 ? level+2 : 16);
++}
++
++static void darkenScreens() {
++    for (int i=0; i<8; i++) {
++        swiWaitForVBlank();
++        REG_MASTER_BRIGHT = darkerBrightness(REG_MASTER_BRIGHT);
++        REG_MASTER_BRIGHT_SUB = darkerBrightness(REG_MASTER_BRIGHT_SUB);
++    }
++}
++
 +void returnToLauncher() {
 +    muteSND();
++    darkenScreens();
 +    if (!gbsMode) {
 +        saveGame();
 +        saveAutomaticState();
@@ -450,7 +464,7 @@ index b324137..b817060 100644
  
      lastKeysPressed = keysPressed;
      keysPressed = keysHeld();
-@@ -901,21 +916,33 @@ struct StateStruct {
+@@ -901,21 +930,33 @@ struct StateStruct {
      //   u8[20*18] sgbMap;
  };
  
@@ -476,14 +490,14 @@ index b324137..b817060 100644
      FILE* outFile;
      StateStruct state;
 -    char statename[100];
--
++    char statename[PATH_ROOM+8];
+ 
 -    if (stateNum == -1)
 -        siprintf(statename, "%s.yss", basename);
 -    else
 -        siprintf(statename, "%s.ys%d", basename, stateNum);
 -    outFile = fopen(statename, "w");
-+    char statename[PATH_ROOM+8];
- 
+-
 -    if (outFile == 0) {
 -        printMenuMessage("Error opening file for writing.");
 -        return;
@@ -496,7 +510,7 @@ index b324137..b817060 100644
  
      state.regs = gbRegs;
      state.halt = halt;
-@@ -964,32 +991,33 @@ void saveState(int stateNum) {
+@@ -964,32 +1005,33 @@ void saveState(int stateNum) {
          fwrite(sgbMap, 1, sizeof(sgbMap), outFile);
      }
  
@@ -542,7 +556,7 @@ index b324137..b817060 100644
          return 1;
      }
  
-@@ -1086,26 +1114,21 @@ int loadState(int stateNum) {
+@@ -1086,26 +1128,21 @@ int loadState(int stateNum) {
  }
  
  void deleteState(int stateNum) {

@@ -143,11 +143,16 @@ static void stop(const char *title, const char *body)
         swiWaitForVBlank();
 }
 
+static void load_pictures(void)
+{
+    while (face_cache_load_next(&cache, &carousel) || art_cache_load(&cache, &carousel))
+        ;
+}
+
 static void run_motion(motion_t motion, system_id_t system)
 {
     carousel_start_motion(&carousel, motion);
-    while (face_cache_load_next(&cache, &carousel) || art_cache_load(&cache, &carousel))
-        ;
+    load_pictures();
     int sound_frame = motion_sound_frame(motion, system);
     bool sounded = false;
     bool moving = true;
@@ -213,7 +218,9 @@ static void play(const game_t *game, bool quietly)
     set_seated(game, true);
     request_prepare(ROOT);
     seat_in_menus(game);
-    if (!quietly)
+    if (quietly)
+        canvas_rect(video_canvas(false), 0, 0, SCREEN_W, SCREEN_H, OPAQUE);
+    else
         run_motion(MOTION_INSERT, game->system);
     const char *emulator = emulators[game->system];
     launch_t request = {
@@ -224,9 +231,9 @@ static void play(const game_t *game, bool quietly)
     };
     if (request.menu)
     {
-        draw_loading(video_canvas(false), &theme, game);
-        video_show(false, true);
-        request.loading = video_canvas(false)->pixels;
+        draw_loading(video_canvas(true), &theme, game);
+        video_show(true, false);
+        request.loading = video_canvas(true)->pixels;
     }
     const char *problem = launch(&request);
     set_seated(game, false);
@@ -302,7 +309,6 @@ static void open_library(void)
 {
     draw_table(video_canvas(true), &theme);
     draw_table(video_canvas(false), &theme);
-    video_show(true, true);
     if (!fatInitDefault())
         stop("NO CARD", "The SD card could not be read.");
     settings_read(ROOT, &settings);
@@ -337,6 +343,7 @@ int main(void)
     open_art();
     read_status();
     open_library();
+    load_pictures();
     keysSetRepeat(20, 5);
     bool top_changed = true;
     bool bottom_changed = true;
