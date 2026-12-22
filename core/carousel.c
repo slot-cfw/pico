@@ -6,7 +6,6 @@
 
 #define FOOTER_MIDDLE 128
 #define VALUE_X 140
-#define VALUE_MIDDLE 198
 #define SLIDE_LIMIT (CART_UNIT * 3 / 2)
 
 static bool path_matches(const char *path, const char *last)
@@ -158,21 +157,10 @@ bool carousel_step(carousel_t *carousel, int frames)
     return moving;
 }
 
-static settings_action_t change_volume(settings_t *settings, int step)
-{
-    int volume = (int)settings->volume + step;
-    if (volume < 0 || volume >= VOLUME_COUNT)
-        return SETTINGS_STAY;
-    settings->volume = volume;
-    return SETTINGS_CHANGED;
-}
-
 bool *settings_switch(settings_t *settings, int row)
 {
     switch (row)
     {
-    case ROW_CONFIRM_LOAD:
-        return &settings->confirm_load;
     case ROW_EJECT_NDS:
         return &settings->save_on_eject[SYSTEM_NDS];
     case ROW_EJECT_GBC:
@@ -206,9 +194,7 @@ static settings_action_t touch_settings(int *row, settings_t *settings, const in
     if (input->touch_x < VALUE_X)
         return SETTINGS_STAY;
     bool *at = settings_switch(settings, touched);
-    if (at)
-        return turn(at, !*at);
-    return change_volume(settings, input->touch_x < VALUE_MIDDLE ? -1 : 1);
+    return turn(at, !*at);
 }
 
 settings_action_t settings_input(int *row, settings_t *settings, const input_t *input)
@@ -222,8 +208,6 @@ settings_action_t settings_input(int *row, settings_t *settings, const input_t *
         (*row)--;
     else if (input->down && *row < ROW_COUNT - 1)
         (*row)++;
-    else if (*row == ROW_VOLUME && input->left != input->right)
-        return change_volume(settings, input->right ? 1 : -1);
     else if (at && (input->a || input->left != input->right))
         return turn(at, input->a ? !*at : input->right);
     else if (*row == ROW_PICO_LAUNCHER && input->a)

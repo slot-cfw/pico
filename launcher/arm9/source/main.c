@@ -158,7 +158,7 @@ static void run_motion(motion_t motion, system_id_t system)
         moving = carousel_step(&carousel, video_elapsed());
         if (!sounded && carousel.frame >= sound_frame)
         {
-            sound_play(system, motion == MOTION_INSERT, settings.volume);
+            sound_play(system, motion == MOTION_INSERT);
             sounded = true;
         }
         draw_carousel(system == SYSTEM_NDS, true);
@@ -237,7 +237,7 @@ static void open_pico_launcher(void)
 
 static void run_settings(void)
 {
-    int row = ROW_VOLUME;
+    int row = 0;
     bool changed = true;
     while (true)
     {
@@ -254,11 +254,7 @@ static void run_settings(void)
         if (action == SETTINGS_PICO_LAUNCHER)
             open_pico_launcher();
         if (action == SETTINGS_CHANGED)
-        {
             settings_write(ROOT, &settings);
-            if (row == ROW_VOLUME)
-                sound_play(carousel.system, true, settings.volume);
-        }
     }
 }
 

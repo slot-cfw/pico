@@ -239,18 +239,12 @@ static settings_action_t set(int *row, settings_t *settings, input_t input)
 static void settings_change_and_close(void)
 {
     int row = 0;
-    settings_t settings = { .volume = VOLUME_HIGH };
-    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_STAY && settings.volume == VOLUME_HIGH);
-    for (int i = 0; i < 3; i++)
-        CHECK(set(&row, &settings, (input_t){ .left = true }) == SETTINGS_CHANGED);
-    CHECK(settings.volume == VOLUME_OFF);
-    CHECK(set(&row, &settings, (input_t){ .left = true }) == SETTINGS_STAY && settings.volume == VOLUME_OFF);
-    CHECK(set(&row, &settings, (input_t){ .a = true }) == SETTINGS_STAY);
+    settings_t settings = { 0 };
     CHECK(set(&row, &settings, (input_t){ .up = true }) == SETTINGS_STAY && row == 0);
     for (int i = 1; i < ROW_COUNT; i++)
         CHECK(set(&row, &settings, (input_t){ .down = true }) == SETTINGS_STAY && row == i);
     CHECK(set(&row, &settings, (input_t){ .down = true }) == SETTINGS_STAY && row == ROW_COUNT - 1);
-    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_STAY && settings.volume == VOLUME_OFF);
+    CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_STAY);
     CHECK(set(&row, &settings, (input_t){ .a = true }) == SETTINGS_PICO_LAUNCHER);
     CHECK(set(&row, &settings, (input_t){ .b = true }) == SETTINGS_CLOSE);
     CHECK(set(&row, &settings, (input_t){ .start = true }) == SETTINGS_CLOSE);
@@ -264,9 +258,9 @@ static settings_action_t tap(int *row, settings_t *settings, int x, int y)
 static void switches_turn_on_and_off(void)
 {
     settings_t settings = { 0 };
-    static const int rows[] = { ROW_CONFIRM_LOAD, ROW_EJECT_NDS, ROW_EJECT_GBC, ROW_EJECT_GB };
-    bool *const switches[] = { &settings.confirm_load, &settings.save_on_eject[SYSTEM_NDS], &settings.save_on_eject[SYSTEM_GBC], &settings.save_on_eject[SYSTEM_GB] };
-    for (int i = 0; i < 4; i++)
+    static const int rows[] = { ROW_EJECT_NDS, ROW_EJECT_GBC, ROW_EJECT_GB };
+    bool *const switches[] = { &settings.save_on_eject[SYSTEM_NDS], &settings.save_on_eject[SYSTEM_GBC], &settings.save_on_eject[SYSTEM_GB] };
+    for (int i = 0; i < 3; i++)
     {
         int row = rows[i];
         CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_CHANGED && *switches[i]);
@@ -284,11 +278,9 @@ static void switches_turn_on_and_off(void)
 static void settings_answer_to_touch(void)
 {
     int row = 1;
-    settings_t settings = { .volume = VOLUME_MEDIUM };
-    CHECK(tap(&row, &settings, 230, ROW_Y + 8) == SETTINGS_CHANGED);
-    CHECK(settings.volume == VOLUME_HIGH && row == 0);
-    CHECK(tap(&row, &settings, 165, ROW_Y + 8) == SETTINGS_CHANGED);
-    CHECK(settings.volume == VOLUME_MEDIUM);
+    settings_t settings = { 0 };
+    CHECK(tap(&row, &settings, 210, ROW_Y + 8) == SETTINGS_CHANGED);
+    CHECK(settings.save_on_eject[SYSTEM_NDS] && row == 0);
     CHECK(tap(&row, &settings, 100, ROW_Y + ROW_PICO_LAUNCHER * ROW_STEP + 8) == SETTINGS_PICO_LAUNCHER);
     CHECK(tap(&row, &settings, 50, FOOTER_Y + 4) == SETTINGS_CLOSE);
     CHECK(tap(&row, &settings, 100, ROW_Y - 4) == SETTINGS_STAY);

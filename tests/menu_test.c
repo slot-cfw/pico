@@ -18,7 +18,7 @@ static menu_t opened(bool states, bool leave)
 {
     menu_t menu;
     memset(&menu, 0xff, sizeof(menu));
-    menu_open(&menu, states, leave, true);
+    menu_open(&menu, states, leave);
     CHECK(menu_keys(&menu, 0, 0) == MENU_NOTHING);
     return menu;
 }
@@ -69,7 +69,7 @@ static void rows_follow_what_is_possible(void)
 static void nothing_happens_until_the_keys_are_released(void)
 {
     menu_t menu;
-    menu_open(&menu, true, true, true);
+    menu_open(&menu, true, true);
     CHECK(menu_keys(&menu, MENU_KEY_OTHER | MENU_KEY_A, MENU_KEY_A) == MENU_NOTHING);
     CHECK(menu_keys(&menu, MENU_KEY_OTHER, 0) == MENU_NOTHING);
     CHECK(menu_keys(&menu, 0, 0) == MENU_NOTHING);
@@ -80,12 +80,12 @@ static void b_goes_back_one_step(void)
 {
     menu_t menu = opened(true, true);
     menu.slots[1].used = true;
-    go_to(&menu, MENU_LOAD);
+    go_to(&menu, MENU_SAVE);
     int row = menu.row;
-    CHECK(press(&menu, MENU_KEY_A) == MENU_REDRAW && menu.page == PAGE_LOAD);
+    CHECK(press(&menu, MENU_KEY_A) == MENU_REDRAW && menu.page == PAGE_SAVE);
     CHECK(press(&menu, MENU_KEY_RIGHT) == MENU_REDRAW);
     CHECK(press(&menu, MENU_KEY_A) == MENU_REDRAW && menu.page == PAGE_ASK);
-    CHECK(press(&menu, MENU_KEY_B) == MENU_REDRAW && menu.page == PAGE_LOAD && menu.slot == 1);
+    CHECK(press(&menu, MENU_KEY_B) == MENU_REDRAW && menu.page == PAGE_SAVE && menu.slot == 1);
     CHECK(press(&menu, MENU_KEY_B) == MENU_REDRAW && menu.page == PAGE_ROWS && menu.row == row);
     CHECK(press(&menu, MENU_KEY_B) == MENU_RESUME);
 }
@@ -130,38 +130,39 @@ static void an_empty_slot_does_not_load(void)
     menu_t menu = opened(true, true);
     go_to(&menu, MENU_LOAD);
     press(&menu, MENU_KEY_A);
-    CHECK(press(&menu, MENU_KEY_A) == MENU_NOTHING && menu.page == PAGE_LOAD);
+    CHECK(press(&menu, MENU_KEY_X) == MENU_NOTHING && menu.page == PAGE_LOAD);
 }
 
-static void loading_and_resetting_ask_first(void)
+static void loading_takes_x_and_does_not_ask(void)
 {
     menu_t menu = opened(true, true);
     menu.slots[0].used = true;
     go_to(&menu, MENU_LOAD);
     press(&menu, MENU_KEY_A);
-    CHECK(press(&menu, MENU_KEY_A) == MENU_REDRAW && menu.page == PAGE_ASK);
-    CHECK(press(&menu, MENU_KEY_A) == MENU_LOAD);
-    menu = opened(true, true);
+    CHECK(press(&menu, MENU_KEY_A) == MENU_NOTHING && menu.page == PAGE_LOAD);
+    CHECK(press(&menu, MENU_KEY_X) == MENU_LOAD);
+}
+
+static void x_only_loads(void)
+{
+    menu_t menu = opened(true, true);
+    menu.slots[0].used = true;
+    CHECK(press(&menu, MENU_KEY_X) == MENU_NOTHING && menu.page == PAGE_ROWS);
+    go_to(&menu, MENU_SAVE);
+    press(&menu, MENU_KEY_A);
+    CHECK(press(&menu, MENU_KEY_X) == MENU_NOTHING && menu.page == PAGE_SAVE);
+    press(&menu, MENU_KEY_A);
+    CHECK(press(&menu, MENU_KEY_X) == MENU_NOTHING && menu.page == PAGE_ASK);
+}
+
+static void resetting_asks_first(void)
+{
+    menu_t menu = opened(true, true);
     go_to(&menu, MENU_RESET);
     CHECK(press(&menu, MENU_KEY_A) == MENU_REDRAW && menu.page == PAGE_ASK);
     CHECK(press(&menu, MENU_KEY_B) == MENU_REDRAW && menu.page == PAGE_ROWS);
     press(&menu, MENU_KEY_A);
     CHECK(press(&menu, MENU_KEY_A) == MENU_RESET);
-}
-
-static void loading_does_not_ask_when_turned_off(void)
-{
-    menu_t menu;
-    menu_open(&menu, true, true, false);
-    menu_keys(&menu, 0, 0);
-    menu.slots[0].used = true;
-    go_to(&menu, MENU_LOAD);
-    press(&menu, MENU_KEY_A);
-    CHECK(press(&menu, MENU_KEY_A) == MENU_LOAD);
-    press(&menu, MENU_KEY_B);
-    go_to(&menu, MENU_SAVE);
-    press(&menu, MENU_KEY_A);
-    CHECK(press(&menu, MENU_KEY_A) == MENU_REDRAW && menu.page == PAGE_ASK);
 }
 
 static void quitting_does_not_ask(void)
@@ -183,13 +184,13 @@ static void every_page_stays_on_the_canvas(void)
     menu.slots[0] = (menu_slot_t){ true, true, 26, 12, 21, 14, 5, picture };
     menu.slots[1] = (menu_slot_t){ true, true, 99, 255, 255, 255, 255, NULL };
     menu.slots[2] = (menu_slot_t){ .used = true };
-    static const menu_action_t questions[] = { MENU_SAVE, MENU_LOAD, MENU_RESET };
+    static const menu_action_t questions[] = { MENU_SAVE, MENU_RESET };
     for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
         for (int i = 0; i < 4; i++)
         {
             menu.page = page;
             menu.row = menu.slot = i;
-            menu.asking = questions[i % 3];
+            menu.asking = questions[i % 2];
             draw_menu(&screen, &skin, &menu, NULL);
             guards_hold();
             for (int at = 0; at < PIXELS; at++)
@@ -282,7 +283,7 @@ static void battery_and_clock_sit_in_the_corners(void)
     for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
     {
         menu.page = page;
-        menu.asking = MENU_LOAD;
+        menu.asking = MENU_RESET;
         menu.status = (status_t){ -1, -1, -1, false };
         draw_plain(&menu);
         CHECK(first_white(0, 1, 2, 14) == -1 || first_white(0, 1, 2, 14) > 60);
@@ -298,9 +299,9 @@ static void battery_and_clock_sit_in_the_corners(void)
 static void the_footer_keeps_the_seated_cart(void)
 {
     menu_t menu = opened(true, true);
-    static const menu_action_t questions[] = { MENU_SAVE, MENU_LOAD, MENU_RESET };
+    static const menu_action_t questions[] = { MENU_SAVE, MENU_RESET };
     for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 2; i++)
         {
             menu.page = page;
             menu.asking = questions[i];
@@ -336,7 +337,7 @@ static void a_new_minute_repaints_the_same_as_drawing_it_all(void)
     for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
     {
         menu.page = page;
-        menu.asking = MENU_LOAD;
+        menu.asking = MENU_RESET;
         menu.status = (status_t){ 23, 59, 15, true };
         draw_menu(&screen, &skin, &menu, NULL);
         menu_t before = menu;
@@ -374,8 +375,9 @@ int main(void)
     a_single_row_stays_put();
     saving_asks_only_over_a_used_slot();
     an_empty_slot_does_not_load();
-    loading_and_resetting_ask_first();
-    loading_does_not_ask_when_turned_off();
+    loading_takes_x_and_does_not_ask();
+    x_only_loads();
+    resetting_asks_first();
     quitting_does_not_ask();
     every_page_stays_on_the_canvas();
     moving_repaints_the_same_as_drawing_it_all();

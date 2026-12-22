@@ -5,19 +5,8 @@
 
 #include "library.h"
 
-typedef enum
-{
-    VOLUME_OFF,
-    VOLUME_LOW,
-    VOLUME_MEDIUM,
-    VOLUME_HIGH,
-    VOLUME_COUNT,
-} volume_t;
-
 typedef struct
 {
-    volume_t volume;
-    bool confirm_load;
     bool save_on_eject[SYSTEM_COUNT];
 } settings_t;
 

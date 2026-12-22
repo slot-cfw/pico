@@ -530,10 +530,10 @@ index 5c8bbbb..2a22ee2 100644
      if (gbsMode)
 diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
 new file mode 100644
-index 0000000..1ade247
+index 0000000..c32db7e
 --- /dev/null
 +++ b/arm9/source/slotmenu.cpp
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,203 @@
 +#include <nds.h>
 +#include <stdio.h>
 +#include <time.h>
@@ -548,7 +548,6 @@ index 0000000..1ade247
 +extern "C" {
 +#include "menu.h"
 +#include "statefile.h"
-+#include "store.h"
 +#include "strip.h"
 +}
 +
@@ -634,11 +633,12 @@ index 0000000..1ade247
 +    unsigned out = 0;
 +    if (keys & KEY_A) out |= MENU_KEY_A;
 +    if (keys & KEY_B) out |= MENU_KEY_B;
++    if (keys & KEY_X) out |= MENU_KEY_X;
 +    if (keys & KEY_UP) out |= MENU_KEY_UP;
 +    if (keys & KEY_DOWN) out |= MENU_KEY_DOWN;
 +    if (keys & KEY_LEFT) out |= MENU_KEY_LEFT;
 +    if (keys & KEY_RIGHT) out |= MENU_KEY_RIGHT;
-+    if (keys & ANY_KEY & ~(KEY_A|KEY_B|KEY_UP|KEY_DOWN|KEY_LEFT|KEY_RIGHT)) out |= MENU_KEY_OTHER;
++    if (keys & ANY_KEY & ~(KEY_A|KEY_B|KEY_X|KEY_UP|KEY_DOWN|KEY_LEFT|KEY_RIGHT)) out |= MENU_KEY_OTHER;
 +    return out;
 +}
 +
@@ -697,7 +697,6 @@ index 0000000..1ade247
 +
 +void slotMenuOpen() {
 +    static menu_t menu;
-+    static settings_t settings;
 +
 +    muteSND();
 +    font_open(&tinyFont, menu_tiny_bin, menu_tiny_bin_size);
@@ -710,9 +709,8 @@ index 0000000..1ade247
 +    showCanvas();
 +    REG_MASTER_BRIGHT = SCREEN_DIMMED;
 +
-+    settings_read("fat:", &settings);
 +    readStrip();
-+    menu_open(&menu, !gbsMode, true, settings.confirm_load);
++    menu_open(&menu, !gbsMode, true);
 +    if (menu.states)
 +        readSlots(&menu);
 +    menu_action_t action = chooseAction(&menu);

@@ -16,15 +16,12 @@ typedef struct
     size_t length;
 } line_t;
 
-static const char *const volumes[VOLUME_COUNT] = { "off", "low", "medium", "high" };
-
 static const struct
 {
     const char *key;
     size_t offset;
     bool normally;
 } switches[] = {
-    { "confirm_load", offsetof(settings_t, confirm_load), true },
     { "save_on_eject_nds", offsetof(settings_t, save_on_eject) + SYSTEM_NDS * sizeof(bool), false },
     { "save_on_eject_gbc", offsetof(settings_t, save_on_eject) + SYSTEM_GBC * sizeof(bool), true },
     { "save_on_eject_gb", offsetof(settings_t, save_on_eject) + SYSTEM_GB * sizeof(bool), true },
@@ -150,7 +147,6 @@ static bool line_is(const line_t *line, const char *text)
 void settings_read(const char *root, settings_t *settings)
 {
     memset(settings, 0, sizeof(*settings));
-    settings->volume = VOLUME_HIGH;
     for (size_t i = 0; i < SWITCH_COUNT; i++)
         *switch_of(settings, i) = switches[i].normally;
     char path[STORE_PATH];
@@ -162,10 +158,6 @@ void settings_read(const char *root, settings_t *settings)
     line_t value;
     while (next_line(&at, &line))
     {
-        if (line_value(&line, "volume", &value))
-            for (int i = 0; i < VOLUME_COUNT; i++)
-                if (line_is(&value, volumes[i]))
-                    settings->volume = i;
         for (size_t i = 0; i < SWITCH_COUNT; i++)
             if (line_value(&line, switches[i].key, &value) && (line_is(&value, "on") || line_is(&value, "off")))
                 *switch_of(settings, i) = line_is(&value, "on");
@@ -176,7 +168,7 @@ void settings_read(const char *root, settings_t *settings)
 static bool is_setting(const line_t *line)
 {
     line_t value;
-    bool known = line_value(line, "volume", &value);
+    bool known = false;
     for (size_t i = 0; i < SWITCH_COUNT; i++)
         known = known || line_value(line, switches[i].key, &value);
     return known;
@@ -208,7 +200,6 @@ bool settings_write(const char *root, const settings_t *settings)
         fresh[length++] = '\n';
     }
     const char *end = fresh + size + SETTINGS_ROOM;
-    length += snprintf(fresh + length, end - fresh - length, "volume=%s\n", volumes[settings->volume]);
     settings_t copy = *settings;
     for (size_t i = 0; i < SWITCH_COUNT; i++)
         length += snprintf(fresh + length, end - fresh - length, "%s=%s\n", switches[i].key, *switch_of(&copy, i) ? "on" : "off");

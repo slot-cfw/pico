@@ -72,11 +72,11 @@ static void draw_menus(const game_t *game)
         picture[i] = i / MENU_PICTURE_W / 2 << 5 | 12;
     draw_strip(strip, &theme, game);
     menu_t menu;
-    menu_open(&menu, true, true, true);
+    menu_open(&menu, true, true);
     menu.status = (status_t){ 14, 5, 15, false };
     menu.slots[0] = (menu_slot_t){ true, true, 26, 12, 21, 14, 5, picture };
     menu.row = 1;
-    menu.asking = MENU_LOAD;
+    menu.asking = MENU_SAVE;
     for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
     {
         char name[32];
@@ -128,8 +128,8 @@ int main(int argc, char **argv)
         draw(&carousel, system_folder(system));
         carousel.slide = 0;
     }
-    settings_t settings = { .volume = VOLUME_MEDIUM, .confirm_load = true };
-    draw_settings(&bottom, &theme, &settings, ROW_VOLUME);
+    settings_t settings = { 0 };
+    draw_settings(&bottom, &theme, &settings, ROW_EJECT_NDS);
     save("settings");
     draw_settings(&bottom, &theme, &settings, ROW_PICO_LAUNCHER);
     save("settings-open");

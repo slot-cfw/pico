@@ -33,18 +33,16 @@ static const char row_names[][18] = {
 
 static const char questions[][28] = {
     [MENU_SAVE] = "CONFIRM TO OVERWRITE STATE",
-    [MENU_LOAD] = "CONFIRM TO LOAD STATE",
     [MENU_RESET] = "CONFIRM TO RESET GAME",
 };
 
 static const char months[12][4] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
 
-void menu_open(menu_t *menu, bool states, bool leave, bool confirm_load)
+void menu_open(menu_t *menu, bool states, bool leave)
 {
     memset(menu, 0, sizeof(*menu));
     menu->states = states;
     menu->leave = leave;
-    menu->confirm_load = confirm_load;
     menu->status = (status_t){ -1, -1, -1, false };
 }
 
@@ -107,14 +105,10 @@ static menu_action_t grid_keys(menu_t *menu, unsigned pressed)
         return MENU_REDRAW;
     }
     bool used = menu->slots[menu->slot].used;
-    if (pressed & MENU_KEY_A)
-    {
-        if (menu->page == PAGE_SAVE)
-            return used ? ask(menu, MENU_SAVE) : MENU_SAVE;
-        if (!used)
-            return MENU_NOTHING;
-        return menu->confirm_load ? ask(menu, MENU_LOAD) : MENU_LOAD;
-    }
+    if (menu->page == PAGE_LOAD && pressed & MENU_KEY_X)
+        return used ? MENU_LOAD : MENU_NOTHING;
+    if (menu->page == PAGE_SAVE && pressed & MENU_KEY_A)
+        return used ? ask(menu, MENU_SAVE) : MENU_SAVE;
     int slot = menu->slot;
     if (pressed & MENU_KEY_LEFT)
         slot &= ~1;
@@ -134,7 +128,7 @@ static menu_action_t ask_keys(menu_t *menu, unsigned pressed)
 {
     if (!(pressed & (MENU_KEY_A | MENU_KEY_B)))
         return MENU_NOTHING;
-    menu->page = menu->asking == MENU_RESET ? PAGE_ROWS : menu->asking == MENU_SAVE ? PAGE_SAVE : PAGE_LOAD;
+    menu->page = menu->asking == MENU_RESET ? PAGE_ROWS : PAGE_SAVE;
     return pressed & MENU_KEY_B ? MENU_REDRAW : menu->asking;
 }
 
@@ -273,7 +267,7 @@ static void draw_cell(canvas_t *canvas, const menu_skin_t *skin, const menu_t *m
 
 static void draw_question(canvas_t *canvas, const menu_skin_t *skin, menu_action_t asking)
 {
-    const char *go = asking == MENU_SAVE ? "A SAVE" : asking == MENU_LOAD ? "A LOAD" : "A RESET";
+    const char *go = asking == MENU_SAVE ? "A SAVE" : "A RESET";
     draw_centered(canvas, skin->small, (BAND_Y - font_height(skin->small)) / 2, questions[asking], WHITE, SPACE);
     draw_hints(canvas, skin, "B CANCEL", go);
 }
@@ -316,7 +310,7 @@ void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, co
     {
         bool saving = menu->page == PAGE_SAVE;
         draw_centered(canvas, skin->small, GRID_TITLE_Y, row_names[saving ? MENU_SAVE : MENU_LOAD], WHITE, SPACE);
-        draw_hints(canvas, skin, "B BACK", saving ? "A SAVE" : "A LOAD");
+        draw_hints(canvas, skin, "B BACK", saving ? "A SAVE" : "X LOAD");
     }
 }
 

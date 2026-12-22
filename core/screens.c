@@ -13,10 +13,7 @@
 #define TITLE_LINES 4
 #define MESSAGE_Y 52
 
-static const char *const volume_names[VOLUME_COUNT] = { "OFF", "LOW", "MEDIUM", "HIGH" };
 static const char *const row_names[ROW_COUNT] = {
-    [ROW_VOLUME] = "SOUND VOLUME",
-    [ROW_CONFIRM_LOAD] = "CONFIRM LOAD STATE",
     [ROW_EJECT_NDS] = "SAVE ON EJECT DS",
     [ROW_EJECT_GBC] = "SAVE ON EJECT GBC",
     [ROW_EJECT_GB] = "SAVE ON EJECT GB",
@@ -153,7 +150,7 @@ void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *set
     {
         draw_row(canvas, theme, i, row == i, row_names[i]);
         const bool *at = settings_switch(&copy, i);
-        const char *value = i == ROW_VOLUME ? volume_names[settings->volume] : !at ? "" : *at ? "ON" : "OFF";
+        const char *value = !at ? "" : *at ? "ON" : "OFF";
         canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, i), value, row == i ? WHITE : FAINT, SPACE);
     }
     canvas_hints(canvas, theme->tiny, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);

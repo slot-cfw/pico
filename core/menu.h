@@ -22,7 +22,8 @@ enum
     MENU_KEY_DOWN = 8,
     MENU_KEY_LEFT = 16,
     MENU_KEY_RIGHT = 32,
-    MENU_KEY_OTHER = 64,
+    MENU_KEY_X = 64,
+    MENU_KEY_OTHER = 128,
 };
 
 typedef enum
@@ -53,7 +54,7 @@ typedef struct
 
 typedef struct
 {
-    bool states, leave, confirm_load;
+    bool states, leave;
     status_t status;
     menu_slot_t slots[MENU_SLOTS];
     menu_page_t page;
@@ -69,7 +70,7 @@ typedef struct
     const uint16_t *strip;
 } menu_skin_t;
 
-void menu_open(menu_t *menu, bool states, bool leave, bool confirm_load);
+void menu_open(menu_t *menu, bool states, bool leave);
 int menu_rows(const menu_t *menu, menu_action_t *rows);
 menu_action_t menu_keys(menu_t *menu, unsigned held, unsigned pressed);
 void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, const menu_t *before);
