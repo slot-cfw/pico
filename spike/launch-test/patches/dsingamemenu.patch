@@ -12,13 +12,66 @@ index cfd18f4..dbada25 100644
  //   2. It indexes the cheats of the game in usrcheat.dat (CheatDatabase).
  //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file.
 diff --git a/source/arm9/source/main.cpp b/source/arm9/source/main.cpp
-index e242654..a243580 100644
+index e242654..b6313f0 100644
 --- a/source/arm9/source/main.cpp
 +++ b/source/arm9/source/main.cpp
-@@ -91,6 +91,13 @@ extern "C" void loaderMain()
+@@ -1,13 +1,9 @@
+ // Arm9 part of the Pico Cheat Parasite.
+ //
+-// While the arm7 part works (see arm7/source/main.cpp), the arm9 part shows its progress on the status screen. Then it
+-// decides whether the real Pico Loader can run the cheat menu: it must accept cheats from the launcher (API version 3),
++// Then it decides whether the real Pico Loader can run the cheat menu: it must accept cheats from the launcher (API version 3),
+ // its jumpToArm9EntryPoint must be found, and its ITCM section must leave room for the installer. If so, the installer
+ // is copied to the ITCM and the real Pico Loader is patched to jump to it instead of to the game. Finally the
+ // parameters of the launcher are passed to the real Pico Loader, which is booted.
+-//
+-// When the launcher boots the DSpico boot file, the real Pico Loader is booted right away; the status screen only
+-// appears if the arm7 part fails.
+ 
+ #include <nds/ndstypes.h>
+ #include <string.h>
+@@ -20,9 +16,6 @@
+ #define REG_EXMEMCNT            (*(vu16*)0x04000204)
+ #define EXMEMCNT_CARD_ARM7      (1 << 11)
+ 
+-/// @brief The real Pico Loader clears the top screen when it starts, so the result stays on the status screen this
+-///        many frames before; longer when the cheat menu is off for a reason that the user did not choose.
+-#define RESULT_FRAMES           60
+ #define RESULT_FRAMES_PROBLEM   180
+ 
+ /// @brief Copies the real Pico Loader to VRAM and boots it, together with the arm7 (handoff.s).
+@@ -48,6 +41,11 @@ static bool prepareInstaller(const parasite_mailbox_t* box, const pload_header7_
+     return true;
+ }
+ 
++static bool isProblem(u32 error)
++{
++    return error != PARASITE_ERROR_NONE && error != PARASITE_ERROR_TRANSPARENT;
++}
++
+ extern "C" void loaderMain()
+ {
+     // DSInGameMenu: the launcher may still have been running from main memory until it jumped here (see the arm7
+@@ -63,12 +61,12 @@ extern "C" void loaderMain()
+     parasite_sendSync(PARASITE_SYNC_CARD_TO_ARM7);
+ 
+     if (!box->passThrough)
+-        statusScreen_show();
++        statusScreen_blank();
+     // An error stops the arm7 part before it is prepared. The error then stays on the status screen, also for the boot
+     // file, since the game cannot start.
+     while (parasite_receivedSync() != PARASITE_SYNC_PREPARED)
+     {
+-        if (box->error != PARASITE_ERROR_NONE)
++        if (isProblem(box->error))
+             statusScreen_show();
+         statusScreen_update(box);
+     }
+@@ -91,21 +89,19 @@ extern "C" void loaderMain()
              (const pload_cheats_t*)box->launcherCheats;
      }
  
+-    if (!box->passThrough)
 +    auto enhanced = (vu32*)((u8*)realHeader + 0x480);
 +    if (box->realLoader7Size > 0x48C && enhanced[0] == 0x31454C50 && ((u32)realHeader->entryPoint & 0x3FFFF) >= 0x48C)
 +    {
@@ -26,11 +79,28 @@ index e242654..a243580 100644
 +        *(vu16*)&enhanced[2] = CHEAT_MENU_KEY_L | CHEAT_MENU_KEY_R | CHEAT_MENU_KEY_SELECT;
 +    }
 +
-     if (!box->passThrough)
++    if (!box->passThrough && isProblem(box->error))
      {
          box->step = PARASITE_STEP_DONE;
+-        bool problem = box->error != PARASITE_ERROR_NONE && box->error != PARASITE_ERROR_TRANSPARENT;
+-        u32 frames = problem ? RESULT_FRAMES_PROBLEM : RESULT_FRAMES;
+-        for (u32 remaining = frames; remaining != 0;)
+-        {
++        statusScreen_show();
++        for (u32 remaining = RESULT_FRAMES_PROBLEM; remaining != 0; remaining--)
+             statusScreen_update(box);
+-            // The arm7 part and the real Pico Loader wait while the hotkey editor is open, and the result stays on the
+-            // screen for the full time after it closes.
+-            if (statusScreen_hotkeyActive())
+-                remaining = frames;
+-            else
+-                remaining--;
+-        }
+     }
+ 
+     parasite_sendSync(PARASITE_SYNC_ARM9_DECIDED);
 diff --git a/source/arm9/source/statusScreen.cpp b/source/arm9/source/statusScreen.cpp
-index 4e4c5d6..7ddb795 100644
+index 4e4c5d6..fa0f895 100644
 --- a/source/arm9/source/statusScreen.cpp
 +++ b/source/arm9/source/statusScreen.cpp
 @@ -343,13 +343,13 @@ static const char* getErrorText(u32 error)
@@ -50,6 +120,35 @@ index 4e4c5d6..7ddb795 100644
          case PARASITE_ERROR_LOADER_UNSUPPORTED: return "This Pico Loader version is not supported by the menu";
          default:                                return "";
      }
+@@ -492,6 +492,15 @@ static void showLogo()
+     REG_BG0CNT_SUB = LOGO_MAP_BASE << 8;
+ }
+ 
++void statusScreen_blank()
++{
++    REG_MASTER_BRIGHT = 0x8010;
++    REG_MASTER_BRIGHT_SUB = 0x8010;
++    REG_DISPCNT = DISPCNT_NORMAL;
++    REG_DISPCNT_SUB = DISPCNT_NORMAL;
++    REG_POWCNT = POWCNT_LCD | POWCNT_2D_MAIN | POWCNT_2D_SUB | POWCNT_MAIN_ON_TOP;
++}
++
+ void statusScreen_show()
+ {
+     if (sShown)
+diff --git a/source/arm9/source/statusScreen.h b/source/arm9/source/statusScreen.h
+index 27eb4c3..4772238 100644
+--- a/source/arm9/source/statusScreen.h
++++ b/source/arm9/source/statusScreen.h
+@@ -5,6 +5,8 @@
+ // Status screen of the parasite on the top screen: the game, the progress of the parasite and whether the cheat menu
+ // is available.
+ 
++void statusScreen_blank();
++
+ /// @brief Shows the status screen: takes VRAM B for the top screen and turns both screens on, black. Calls after the
+ ///        first one have no effect.
+ void statusScreen_show();
 diff --git a/source/common/CheatMenuDefinitions.h b/source/common/CheatMenuDefinitions.h
 index c5849ae..3fcdbda 100644
 --- a/source/common/CheatMenuDefinitions.h

@@ -54,6 +54,83 @@ diff --git a/code/core/arm7/source/main.cpp b/code/core/arm7/source/main.cpp
 +        enterLoader();
 +    }
 +
+diff --git a/code/core/arm9/source/Application/SplashScreen.cpp b/code/core/arm9/source/Application/SplashScreen.cpp
+--- a/code/core/arm9/source/Application/SplashScreen.cpp
++++ b/code/core/arm9/source/Application/SplashScreen.cpp
+@@ -2,1 +1,0 @@
+-
+@@ -4,2 +3,1 @@
+-
+-
++#include <libtwl/gfx/gfxPalette.h>
+@@ -8,2 +5,0 @@
+-
+-
+@@ -12,3 +7,0 @@
+-
+-
+-
+@@ -17,11 +10,3 @@
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
++    REG_DISPCNT = 0x10000;
++    REG_BLDCNT = 0;
++    GFX_PLTT_BG_MAIN[0] = 0;
+@@ -34,3 +19,1 @@
+-
+-
+-
++    REG_MASTER_BRIGHT = 0;
+@@ -41,37 +23,0 @@
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+-
+@@ -82,1 +28,1 @@
+-
++    return true;
 diff --git a/code/core/arm9/source/Emulator/VBlankIrq.s b/code/core/arm9/source/Emulator/VBlankIrq.s
 --- a/code/core/arm9/source/Emulator/VBlankIrq.s
 +++ b/code/core/arm9/source/Emulator/VBlankIrq.s
