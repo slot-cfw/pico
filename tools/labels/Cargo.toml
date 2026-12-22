@@ -1,0 +1,16 @@
+[package]
+name = "labels"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+fontdue = "0.9"
+slot-store = { path = "../../../slot/crates/slot-store", features = ["nds"] }
+slot-ui = { path = "../../../slot/crates/slot-ui", features = ["nds"] }
+
+[dev-dependencies]
+png = "0.17"
+tempfile = "3"
