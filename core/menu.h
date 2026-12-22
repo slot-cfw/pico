@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canvas.h"
+#include "status.h"
 
 #define MENU_SLOTS 4
 #define MENU_PICTURE_W 64
@@ -53,6 +54,7 @@ typedef struct
 typedef struct
 {
     bool states, leave, confirm_load;
+    status_t status;
     menu_slot_t slots[MENU_SLOTS];
     menu_page_t page;
     int row, slot;
@@ -64,6 +66,7 @@ typedef struct
 {
     const font_t *tiny, *small;
     const uint8_t *wood;
+    const uint16_t *strip;
 } menu_skin_t;
 
 void menu_open(menu_t *menu, bool states, bool leave, bool confirm_load);

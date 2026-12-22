@@ -1,19 +1,15 @@
 #include "screens.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "motion.h"
 
 #define WHITE COLOR(0xff, 0xff, 0xff)
 #define FAINT COLOR(0x98, 0x94, 0x90)
-#define LOW COLOR(0xe8, 0x48, 0x40)
-#define CHARGED COLOR(0x70, 0xd0, 0x78)
-#define EDGE 10
-#define MENU_X 42
-#define MENU_RIGHT 226
+#define STATUS_Y ((BAND_Y + SCREEN_H) / 2 + 1)
+#define MENU_X 30
+#define MENU_RIGHT (SCREEN_W - MENU_X)
 #define SPACE 1
-#define CHIP_Y 166
 #define TITLE_LINES 4
 #define MESSAGE_Y 52
 
@@ -32,27 +28,6 @@ void draw_table(canvas_t *canvas, const theme_t *theme)
     memcpy(canvas->pixels, theme->table->pixels, SCREEN_W * SCREEN_H * sizeof(uint16_t));
 }
 
-static void draw_battery(canvas_t *canvas, int x, int y, const status_t *status)
-{
-    int fill = status->battery >= 11 ? 7 : status->battery >= 6 ? 4 : 2;
-    uint16_t color = status->charging ? CHARGED : fill == 2 ? LOW : WHITE;
-    canvas_rect(canvas, x, y, 11, 1, WHITE);
-    canvas_rect(canvas, x, y + 5, 11, 1, WHITE);
-    canvas_rect(canvas, x, y, 1, 6, WHITE);
-    canvas_rect(canvas, x + 10, y, 1, 6, WHITE);
-    canvas_rect(canvas, x + 11, y + 2, 1, 2, WHITE);
-    canvas_rect(canvas, x + 2, y + 2, fill, 2, color);
-}
-
-static void draw_status(canvas_t *canvas, const theme_t *theme, const status_t *status)
-{
-    char time[16];
-    snprintf(time, sizeof(time), "%d:%02d", status->hour, status->minute);
-    int middle = (BAND_Y + SCREEN_H) / 2 + 1;
-    draw_battery(canvas, EDGE, middle - 3, status);
-    canvas_text_spaced(canvas, theme->tiny, SCREEN_W - EDGE - spaced_width(theme->tiny, time, SPACE), middle - font_height(theme->tiny) / 2, time, WHITE, SPACE);
-}
-
 static void draw_cart(canvas_t *canvas, const theme_t *theme, const game_t *game, const place_t *place)
 {
     const face_t *face = theme->face(theme->context, game);
@@ -64,6 +39,21 @@ static void draw_cart(canvas_t *canvas, const theme_t *theme, const game_t *game
 static void draw_slot(canvas_t *canvas, const theme_t *theme, slot_t slot, slot_layer_t layer)
 {
     canvas_image(canvas, theme->slot[slot][layer], 0, BAND_Y);
+}
+
+void draw_strip(uint16_t *pixels, const theme_t *theme, const game_t *game)
+{
+    canvas_t canvas = { pixels, SCREEN_W, STRIP_H };
+    slot_t slot = game && game->system == SYSTEM_NDS ? SLOT_CARD : SLOT_CART;
+    canvas_image(&canvas, theme->table, 0, -BAND_Y);
+    canvas_image(&canvas, theme->slot[slot][SLOT_BACK], 0, 0);
+    if (game)
+    {
+        place_t place = motion_seated(game->system);
+        place.y -= BAND_Y;
+        draw_cart(&canvas, theme, game, &place);
+    }
+    canvas_image(&canvas, theme->slot[slot][SLOT_FRONT], 0, 0);
 }
 
 static void draw_title(canvas_t *canvas, const theme_t *theme, const char *title, int x, int w)
@@ -107,7 +97,7 @@ void draw_carousel_top(canvas_t *canvas, const theme_t *theme, const carousel_t 
     if (game && card.shown)
         draw_cart(canvas, theme, game, &card);
     draw_slot(canvas, theme, SLOT_CARD, SLOT_FRONT);
-    draw_status(canvas, theme, status);
+    draw_status(canvas, theme->tiny, status, STATUS_Y);
 }
 
 void draw_carousel_bottom(canvas_t *canvas, const theme_t *theme, const carousel_t *carousel, const status_t *status)
@@ -132,16 +122,7 @@ void draw_carousel_bottom(canvas_t *canvas, const theme_t *theme, const carousel
     if (middle.shown)
         draw_cart(canvas, theme, game, &middle);
     draw_slot(canvas, theme, SLOT_CART, SLOT_FRONT);
-    draw_status(canvas, theme, status);
-}
-
-static void draw_chips(canvas_t *canvas, const theme_t *theme, const char *left, const char *right)
-{
-    int x = MENU_X;
-    if (left)
-        x = canvas_chip(canvas, theme->tiny, x, CHIP_Y, left) + 14;
-    if (right)
-        canvas_chip(canvas, theme->tiny, x, CHIP_Y, right);
+    draw_status(canvas, theme->tiny, status, STATUS_Y);
 }
 
 static int row_y(const theme_t *theme, int row)
@@ -161,6 +142,7 @@ static void draw_dark_table(canvas_t *canvas, const theme_t *theme)
 {
     draw_table(canvas, theme);
     canvas_shade(canvas);
+    draw_strip(canvas->pixels + BAND_Y * SCREEN_W, theme, NULL);
 }
 
 void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *settings, int row)
@@ -174,13 +156,13 @@ void draw_settings(canvas_t *canvas, const theme_t *theme, const settings_t *set
         const char *value = i == ROW_VOLUME ? volume_names[settings->volume] : !at ? "" : *at ? "ON" : "OFF";
         canvas_text_spaced(canvas, theme->small, MENU_RIGHT - spaced_width(theme->small, value, SPACE), row_y(theme, i), value, row == i ? WHITE : FAINT, SPACE);
     }
-    draw_chips(canvas, theme, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);
+    canvas_hints(canvas, theme->tiny, "B BACK", row == ROW_PICO_LAUNCHER ? "A OPEN" : NULL);
 }
 
 void draw_message(canvas_t *canvas, const theme_t *theme, const char *title, const char *body, const char *left, const char *right)
 {
     draw_dark_table(canvas, theme);
-    canvas_text_spaced(canvas, theme->small, MENU_X, MESSAGE_Y, title, WHITE, SPACE);
-    canvas_text_lines(canvas, theme->small, MENU_X, MESSAGE_Y + font_height(theme->small) + 6, MENU_RIGHT - MENU_X, 5, body, FAINT);
-    draw_chips(canvas, theme, left, right);
+    canvas_text_spaced(canvas, theme->small, (SCREEN_W - spaced_width(theme->small, title, SPACE)) / 2, MESSAGE_Y, title, WHITE, SPACE);
+    canvas_text_box(canvas, theme->small, MENU_X, MESSAGE_Y + font_height(theme->small) + 6, MENU_RIGHT - MENU_X, 5, body, FAINT);
+    canvas_hints(canvas, theme->tiny, left, right);
 }

@@ -23,6 +23,7 @@
 #include "slot_gba_back_bin.h"
 #include "slot_gba_front_bin.h"
 #include "sound.h"
+#include "strip.h"
 #include "table_bin.h"
 #include "video.h"
 
@@ -191,12 +192,20 @@ static bool may_start(const game_t *game)
     return true;
 }
 
+static void seat_in_menus(const game_t *game)
+{
+    static uint16_t strip[STRIP_PIXELS];
+    draw_strip(strip, &theme, game);
+    strip_write(ROOT, strip);
+}
+
 static void play(const game_t *game, bool quietly)
 {
     if (!may_start(game))
         return;
     set_seated(game, true);
     request_prepare(ROOT);
+    seat_in_menus(game);
     if (!quietly)
         run_motion(MOTION_INSERT, game->system);
     const char *emulator = emulators[game->system];

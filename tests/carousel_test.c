@@ -276,6 +276,9 @@ static void switches_turn_on_and_off(void)
         CHECK(tap(&row, &settings, 60, ROW_Y + rows[i] * ROW_STEP + 8) == SETTINGS_STAY && row == rows[i]);
     }
     CHECK(ROW_Y + ROW_COUNT * ROW_STEP <= FOOTER_Y);
+    int off = ROW_Y * 2 + ROW_COUNT * ROW_STEP - BAND_Y;
+    CHECK(off >= -1 && off <= 1);
+    CHECK(footer_key(&(input_t){ .touched = true, .touch_x = 110, .touch_y = FOOTER_Y }) == 'B');
 }
 
 static void settings_answer_to_touch(void)
@@ -294,7 +297,7 @@ static void settings_answer_to_touch(void)
 static void footers_answer_to_touch(void)
 {
     CHECK(footer_key(&(input_t){ .touched = true, .touch_x = 50, .touch_y = FOOTER_Y }) == 'B');
-    CHECK(footer_key(&(input_t){ .touched = true, .touch_x = 110, .touch_y = FOOTER_Y }) == 'A');
+    CHECK(footer_key(&(input_t){ .touched = true, .touch_x = 200, .touch_y = FOOTER_Y }) == 'A');
     CHECK(footer_key(&(input_t){ .touched = true, .touch_x = 110, .touch_y = 60 }) == 0);
     CHECK(footer_key(&(input_t){ .touch_x = 50, .touch_y = FOOTER_Y }) == 0);
 }

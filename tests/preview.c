@@ -1,4 +1,5 @@
 #include "facecache.h"
+#include "menu.h"
 #include "motion.h"
 #include "skin.h"
 
@@ -55,6 +56,41 @@ static void film(carousel_t *carousel, motion_t motion, const char *name)
     carousel->motion = MOTION_NONE;
 }
 
+static void draw_menus(const game_t *game)
+{
+    static uint16_t strip[SCREEN_W * STRIP_H];
+    static uint16_t picture[MENU_PICTURE_W * MENU_PICTURE_H];
+    size_t size;
+    font_t tiny, small;
+    void *data[] = { file_read("build/menu/menu_tiny.bin", &size), NULL, NULL };
+    CHECK(font_open(&tiny, data[0], size));
+    data[1] = file_read("build/menu/menu_small.bin", &size);
+    CHECK(font_open(&small, data[1], size));
+    data[2] = file_read("build/menu/menu_wood.bin", &size);
+    menu_skin_t skin = { &tiny, &small, data[2], strip };
+    for (int i = 0; i < MENU_PICTURE_W * MENU_PICTURE_H; i++)
+        picture[i] = i / MENU_PICTURE_W / 2 << 5 | 12;
+    draw_strip(strip, &theme, game);
+    menu_t menu;
+    menu_open(&menu, true, true, true);
+    menu.status = (status_t){ 14, 5, 15, false };
+    menu.slots[0] = (menu_slot_t){ true, true, 26, 12, 21, 14, 5, picture };
+    menu.row = 1;
+    menu.asking = MENU_LOAD;
+    for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
+    {
+        char name[32];
+        snprintf(name, sizeof(name), "menu-%s-%d", system_folder(game->system), page);
+        menu.page = page;
+        draw_menu(&bottom, &skin, &menu, NULL);
+        save(name);
+    }
+    draw_progress(&bottom, &skin, "SAVING", 40);
+    save("menu-saving");
+    for (int i = 0; i < 3; i++)
+        free(data[i]);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 3);
@@ -81,6 +117,8 @@ int main(int argc, char **argv)
             carousel.at[system] = i;
             draw(&carousel, name);
         }
+        if (library.size[system] > 0)
+            draw_menus(carousel_game(&carousel, 0));
         if (library.size[system] < 3)
             continue;
         carousel.at[system] = 1;

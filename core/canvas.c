@@ -352,7 +352,7 @@ static const char *line_end(const font_t *font, const char *text, const char *en
     return stop;
 }
 
-static int draw_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color, bool centered)
+int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
 {
     const char *end = text + strlen(text);
     int lines = 0;
@@ -368,7 +368,7 @@ static int draw_lines(canvas_t *canvas, const font_t *font, int x, int y, int w,
             stop = fit_letters(font, text, newline ? newline : end, w - dots.advance);
         }
         int width = span_width(font, text, stop) + (cut ? dots.advance : 0);
-        pen_t pen = { canvas, font, x + (centered ? (w - width) / 2 : 0), y + lines * font_height(font), color, 0 };
+        pen_t pen = { canvas, font, x + (w - width) / 2, y + lines * font_height(font), color, 0 };
         draw_span(&pen, text, stop);
         if (cut)
             draw_letter(&pen, ELLIPSIS);
@@ -378,16 +378,6 @@ static int draw_lines(canvas_t *canvas, const font_t *font, int x, int y, int w,
             text++;
     }
     return lines;
-}
-
-int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
-{
-    return draw_lines(canvas, font, x, y, w, max_lines, text, color, true);
-}
-
-int canvas_text_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
-{
-    return draw_lines(canvas, font, x, y, w, max_lines, text, color, false);
 }
 
 #define CHIP_WHITE COLOR(0xff, 0xff, 0xff)
@@ -417,4 +407,13 @@ int canvas_chip(canvas_t *canvas, const font_t *font, int x, int y, const char *
     if (*name)
         canvas_text_spaced(canvas, font, x + w + 3, y, name + 1, CHIP_WHITE, CHIP_SPACE);
     return x + chip_width(font, hint);
+}
+
+void canvas_hints(canvas_t *canvas, const font_t *font, const char *left, const char *right)
+{
+    int y = BAND_Y + (STRIP_H - font_height(font)) / 2;
+    if (left)
+        canvas_chip(canvas, font, BAND_EDGE, y, left);
+    if (right)
+        canvas_chip(canvas, font, SCREEN_W - BAND_EDGE - chip_width(font, right), y, right);
 }

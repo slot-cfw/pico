@@ -7,6 +7,9 @@
 #define SCREEN_W 256
 #define SCREEN_H 192
 #define BAND_Y 169
+#define BAND_EDGE 10
+#define STRIP_H (SCREEN_H - BAND_Y)
+#define STRIP_SIZE (SCREEN_W * STRIP_H * 2)
 #define LEVEL_FULL 16
 #define OPAQUE 0x8000
 #define COLOR(r, g, b) (uint16_t)(OPAQUE | (r) >> 3 | (g) >> 3 << 5 | (b) >> 3 << 10)
@@ -42,6 +45,6 @@ void canvas_text(canvas_t *canvas, const font_t *font, int x, int y, const char 
 int spaced_width(const font_t *font, const char *text, int space);
 void canvas_text_spaced(canvas_t *canvas, const font_t *font, int x, int y, const char *text, uint16_t color, int space);
 int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color);
-int canvas_text_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color);
 int chip_width(const font_t *font, const char *hint);
+void canvas_hints(canvas_t *canvas, const font_t *font, const char *left, const char *right);
 int canvas_chip(canvas_t *canvas, const font_t *font, int x, int y, const char *hint);

@@ -6,23 +6,21 @@
 #define FAINT COLOR(0x98, 0x94, 0x90)
 #define OUTLINE COLOR(0x60, 0x58, 0x52)
 #define SPACE 1
-#define ROWS_X 42
-#define ROWS_Y 31
 #define ROWS_STEP 24
-#define ARROW_X 30
-#define CHIP_Y 167
-#define CHIP_GAP 14
+#define ARROW_GAP 12
+#define ARROW_H 9
+#define CORNER_H 18
+#define CORNER_W 60
 #define GRID_TITLE_Y 5
 #define GRID_X 11
-#define GRID_Y 26
+#define GRID_Y 27
 #define GRID_STEP_X 121
 #define GRID_STEP_Y 68
 #define CELL_W 113
 #define CELL_H 54
 #define CELL_BORDER 2
 #define CELL_EDGE 3
-#define QUESTION_Y 82
-#define NOTICE_Y 72
+#define NOTICE_Y 62
 #define DETAIL_Y 114
 
 static const char row_names[][18] = {
@@ -47,6 +45,7 @@ void menu_open(menu_t *menu, bool states, bool leave, bool confirm_load)
     menu->states = states;
     menu->leave = leave;
     menu->confirm_load = confirm_load;
+    menu->status = (status_t){ -1, -1, -1, false };
 }
 
 int menu_rows(const menu_t *menu, menu_action_t *rows)
@@ -183,22 +182,40 @@ static void draw_frame(canvas_t *canvas, int x, int y, int w, int h, int line, u
     canvas_rect(canvas, x + w - line, y, line, h, color);
 }
 
-static void draw_chips(canvas_t *canvas, const menu_skin_t *skin, int x, const char *left, const char *right)
+static void draw_strip_pixels(canvas_t *canvas, const menu_skin_t *skin)
 {
-    x = canvas_chip(canvas, skin->tiny, x, CHIP_Y, left);
-    canvas_chip(canvas, skin->tiny, x + CHIP_GAP, CHIP_Y, right);
+    if (skin->strip)
+        memcpy(canvas->pixels + BAND_Y * canvas->w, skin->strip, STRIP_SIZE);
+}
+
+static void draw_hints(canvas_t *canvas, const menu_skin_t *skin, const char *left, const char *right)
+{
+    draw_strip_pixels(canvas, skin);
+    canvas_hints(canvas, skin->tiny, left, right);
+}
+
+static int rows_x(const menu_skin_t *skin, const menu_action_t *rows, int count)
+{
+    int widest = 0;
+    for (int i = 0; i < count; i++)
+    {
+        int width = spaced_width(skin->small, row_names[rows[i]], SPACE);
+        widest = width > widest ? width : widest;
+    }
+    return (SCREEN_W - widest) / 2;
 }
 
 static void draw_row(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, int row)
 {
     menu_action_t rows[5];
-    menu_rows(menu, rows);
-    int y = ROWS_Y + row * ROWS_STEP;
+    int count = menu_rows(menu, rows);
+    int x = rows_x(skin, rows, count);
+    int y = (BAND_Y - count * ROWS_STEP) / 2 + row * ROWS_STEP;
     bool chosen = row == menu->row;
     draw_wood(canvas, skin, 0, y, SCREEN_W, ROWS_STEP);
     for (int i = 0; chosen && i < 5; i++)
-        canvas_rect(canvas, ARROW_X + i, y + ROWS_STEP / 2 - 4 + i, 1, 9 - i * 2, WHITE);
-    canvas_text_spaced(canvas, skin->small, ROWS_X, y + (ROWS_STEP - font_height(skin->small)) / 2, row_names[rows[row]], chosen ? WHITE : FAINT, SPACE);
+        canvas_rect(canvas, x - ARROW_GAP + i, y + (ROWS_STEP - ARROW_H) / 2 + i, 1, ARROW_H - i * 2, WHITE);
+    canvas_text_spaced(canvas, skin->small, x, y + (ROWS_STEP - font_height(skin->small)) / 2, row_names[rows[row]], chosen ? WHITE : FAINT, SPACE);
 }
 
 static char *put_two(char *at, unsigned value)
@@ -256,18 +273,25 @@ static void draw_cell(canvas_t *canvas, const menu_skin_t *skin, const menu_t *m
 
 static void draw_question(canvas_t *canvas, const menu_skin_t *skin, menu_action_t asking)
 {
-    static const char cancel[] = "B CANCEL";
     const char *go = asking == MENU_SAVE ? "A SAVE" : asking == MENU_LOAD ? "A LOAD" : "A RESET";
-    draw_centered(canvas, skin->small, QUESTION_Y, questions[asking], WHITE, SPACE);
-    int width = chip_width(skin->tiny, cancel) + CHIP_GAP + chip_width(skin->tiny, go);
-    draw_chips(canvas, skin, (SCREEN_W - width) / 2, cancel, go);
+    draw_centered(canvas, skin->small, (BAND_Y - font_height(skin->small)) / 2, questions[asking], WHITE, SPACE);
+    draw_hints(canvas, skin, "B CANCEL", go);
+}
+
+static void draw_corners(canvas_t *canvas, const menu_skin_t *skin, const status_t *status)
+{
+    draw_wood(canvas, skin, 0, 0, CORNER_W, CORNER_H);
+    draw_wood(canvas, skin, SCREEN_W - CORNER_W, 0, CORNER_W, CORNER_H);
+    draw_status(canvas, skin->tiny, status, CORNER_H / 2 + 1);
 }
 
 void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, const menu_t *before)
 {
     bool all = !before || before->page != menu->page;
     if (all)
-        draw_wood(canvas, skin, 0, 0, SCREEN_W, SCREEN_H);
+        draw_wood(canvas, skin, 0, 0, SCREEN_W, BAND_Y);
+    if (all || !same_status(&menu->status, &before->status))
+        draw_corners(canvas, skin, &menu->status);
     if (menu->page == PAGE_ASK)
     {
         if (all)
@@ -282,7 +306,7 @@ void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, co
             if (all || row == menu->row || row == before->row)
                 draw_row(canvas, skin, menu, row);
         if (all)
-            draw_chips(canvas, skin, ROWS_X, "B RESUME", "A SELECT");
+            draw_hints(canvas, skin, "B RESUME", "A SELECT");
         return;
     }
     for (int i = 0; i < MENU_SLOTS; i++)
@@ -292,13 +316,14 @@ void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, co
     {
         bool saving = menu->page == PAGE_SAVE;
         draw_centered(canvas, skin->small, GRID_TITLE_Y, row_names[saving ? MENU_SAVE : MENU_LOAD], WHITE, SPACE);
-        draw_chips(canvas, skin, ROWS_X, "B BACK", saving ? "A SAVE" : "A LOAD");
+        draw_hints(canvas, skin, "B BACK", saving ? "A SAVE" : "A LOAD");
     }
 }
 
 void draw_notice(canvas_t *canvas, const menu_skin_t *skin, const char *title, const char *detail)
 {
     draw_wood(canvas, skin, 0, 0, SCREEN_W, SCREEN_H);
+    draw_strip_pixels(canvas, skin);
     draw_centered(canvas, skin->small, NOTICE_Y, title, WHITE, SPACE);
     draw_centered(canvas, skin->tiny, DETAIL_Y, detail, FAINT, 0);
 }

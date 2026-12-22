@@ -10,8 +10,9 @@ static canvas_t screen = { memory + GUARD, SCREEN_W, SCREEN_H };
 static canvas_t whole = { other, SCREEN_W, SCREEN_H };
 static uint8_t wood[MENU_WOOD_SIZE];
 static uint16_t picture[MENU_PICTURE_W * MENU_PICTURE_H];
+static uint16_t strip[STRIP_SIZE / 2];
 static font_t tiny, small;
-static menu_skin_t skin = { &tiny, &small, wood };
+static menu_skin_t skin = { &tiny, &small, wood, strip };
 
 static menu_t opened(bool states, bool leave)
 {
@@ -216,6 +217,136 @@ static void moving_repaints_the_same_as_drawing_it_all(void)
     }
 }
 
+static bool white(int x, int y)
+{
+    return whole.pixels[y * SCREEN_W + x] == COLOR(0xff, 0xff, 0xff);
+}
+
+static int first_white(int x, int step, int y, int h)
+{
+    for (; x >= 0 && x < SCREEN_W; x += step)
+        for (int row = y; row < y + h; row++)
+            if (white(x, row))
+                return x;
+    return -1;
+}
+
+static void draw_plain(const menu_t *menu)
+{
+    static uint8_t saved[MENU_WOOD_SIZE];
+    memcpy(saved, wood, sizeof(wood));
+    memset(wood, 0, sizeof(wood));
+    draw_menu(&whole, &skin, menu, NULL);
+    memcpy(wood, saved, sizeof(wood));
+}
+
+static void rows_are_centered(void)
+{
+    menu_t menu = opened(true, true);
+    menu.row = 2;
+    draw_plain(&menu);
+    int left = -1;
+    int right = first_white(SCREEN_W - 1, -1, 20, BAND_Y - 20);
+    for (int x = 0; x < SCREEN_W && left < 0; x++)
+        for (int y = 20; y < BAND_Y; y++)
+            if (whole.pixels[y * SCREEN_W + x] == COLOR(0x98, 0x94, 0x90))
+                left = x;
+    int widest = 0;
+    static const char *const names[] = { "RESUME", "SAVE STATE", "LOAD STATE", "RESET GAME", "EXIT GAME" };
+    for (int i = 0; i < 5; i++)
+        if (spaced_width(&small, names[i], 1) > widest)
+            widest = spaced_width(&small, names[i], 1);
+    CHECK(left >= (SCREEN_W - widest) / 2 && left <= (SCREEN_W - widest) / 2 + 2);
+    CHECK(right > SCREEN_W / 2 && right <= (SCREEN_W + widest) / 2);
+}
+
+static void short_menus_sit_in_the_middle(void)
+{
+    menu_t menu = opened(false, false);
+    draw_plain(&menu);
+    int top = -1, bottom = -1;
+    for (int y = 0; y < BAND_Y; y++)
+        for (int x = 0; x < SCREEN_W; x++)
+            if (white(x, y))
+            {
+                top = top < 0 ? y : top;
+                bottom = y;
+            }
+    int off = top + bottom - BAND_Y;
+    CHECK(top > 0 && off >= -4 && off <= 4);
+}
+
+static void battery_and_clock_sit_in_the_corners(void)
+{
+    menu_t menu = opened(true, true);
+    for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
+    {
+        menu.page = page;
+        menu.asking = MENU_LOAD;
+        menu.status = (status_t){ -1, -1, -1, false };
+        draw_plain(&menu);
+        CHECK(first_white(0, 1, 2, 14) == -1 || first_white(0, 1, 2, 14) > 60);
+        menu.status = (status_t){ 14, 5, 15, false };
+        draw_plain(&menu);
+        int left = first_white(0, 1, 2, 14);
+        int right = first_white(SCREEN_W - 1, -1, 2, 14);
+        CHECK(left >= 6 && left <= 12);
+        CHECK(right >= SCREEN_W - 13 && right < SCREEN_W - 6);
+    }
+}
+
+static void the_footer_keeps_the_seated_cart(void)
+{
+    menu_t menu = opened(true, true);
+    static const menu_action_t questions[] = { MENU_SAVE, MENU_LOAD, MENU_RESET };
+    for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
+        for (int i = 0; i < 3; i++)
+        {
+            menu.page = page;
+            menu.asking = questions[i];
+            draw_menu(&whole, &skin, &menu, NULL);
+            bool left = false, right = false;
+            for (int y = 0; y < STRIP_H; y++)
+                for (int x = 0; x < SCREEN_W; x++)
+                {
+                    bool same = whole.pixels[(BAND_Y + y) * SCREEN_W + x] == strip[y * SCREEN_W + x];
+                    CHECK(same || x < 78 || x >= 178);
+                    left |= !same && x < 78;
+                    right |= !same && x >= 178;
+                }
+            CHECK(left && right);
+        }
+}
+
+static void without_a_strip_the_footer_is_left_alone(void)
+{
+    menu_t menu = opened(true, true);
+    menu_skin_t bare = { &tiny, &small, wood, NULL };
+    draw_menu(&whole, &skin, &menu, NULL);
+    for (int i = 0; i < PIXELS; i++)
+        screen.pixels[i] = i < BAND_Y * SCREEN_W ? 0 : strip[i - BAND_Y * SCREEN_W];
+    draw_menu(&screen, &bare, &menu, NULL);
+    CHECK(memcmp(screen.pixels, whole.pixels, PIXELS * 2) == 0);
+    guards_hold();
+}
+
+static void a_new_minute_repaints_the_same_as_drawing_it_all(void)
+{
+    menu_t menu = opened(true, true);
+    for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
+    {
+        menu.page = page;
+        menu.asking = MENU_LOAD;
+        menu.status = (status_t){ 23, 59, 15, true };
+        draw_menu(&screen, &skin, &menu, NULL);
+        menu_t before = menu;
+        menu.status = (status_t){ 0, 0, 3, false };
+        draw_menu(&screen, &skin, &menu, &before);
+        draw_menu(&whole, &skin, &menu, NULL);
+        CHECK(memcmp(screen.pixels, whole.pixels, PIXELS * 2) == 0);
+    }
+}
+
 static void *load_font(const char *path, font_t *font)
 {
     FILE *file = fopen(path, "rb");
@@ -232,6 +363,8 @@ int main(void)
     void *small_data = load_font("launcher/arm9/data/font_small.bin", &small);
     for (size_t i = 0; i < sizeof(wood); i++)
         wood[i] = i * 37 + i / 251;
+    for (size_t i = 0; i < sizeof(strip) / 2; i++)
+        strip[i] = OPAQUE | (i * 29 & 0x3fff);
     for (int i = 0; i < GUARD; i++)
         memory[i] = memory[GUARD + PIXELS + i] = 0x1234;
     rows_follow_what_is_possible();
@@ -246,6 +379,12 @@ int main(void)
     quitting_does_not_ask();
     every_page_stays_on_the_canvas();
     moving_repaints_the_same_as_drawing_it_all();
+    rows_are_centered();
+    short_menus_sit_in_the_middle();
+    battery_and_clock_sit_in_the_corners();
+    the_footer_keeps_the_seated_cart();
+    without_a_strip_the_footer_is_left_alone();
+    a_new_minute_repaints_the_same_as_drawing_it_all();
     free(tiny_data);
     free(small_data);
     return 0;

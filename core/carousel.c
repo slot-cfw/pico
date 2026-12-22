@@ -4,7 +4,7 @@
 
 #include "motion.h"
 
-#define FOOTER_MIDDLE 88
+#define FOOTER_MIDDLE 128
 #define VALUE_X 140
 #define VALUE_MIDDLE 198
 #define SLIDE_LIMIT (CART_UNIT * 3 / 2)

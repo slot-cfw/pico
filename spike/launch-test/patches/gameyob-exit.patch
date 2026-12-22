@@ -11,7 +11,7 @@ index b930c02..17c26b7 100644
  ASFLAGS	:=	-g $(ARCH)
  LDFLAGS	=	-specs=ds_arm7.specs -g $(ARCH) -Wl,-Map,$(notdir $*).map
 diff --git a/arm9/Makefile b/arm9/Makefile
-index 0dd7e31..ce841ba 100644
+index 0dd7e31..b3ce2a1 100644
 --- a/arm9/Makefile
 +++ b/arm9/Makefile
 @@ -16,9 +16,9 @@ TARGET :=	gameyob
@@ -40,7 +40,7 @@ index 0dd7e31..ce841ba 100644
  					$(foreach dir,$(GFX),$(CURDIR)/$(dir))
   
 -CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-+CFILES		:=	canvas.c library.c menu.c request.c statefile.c store.c
++CFILES		:=	canvas.c library.c menu.c request.c statefile.c status.c store.c strip.c
  CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
  SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 -BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
@@ -530,10 +530,10 @@ index 5c8bbbb..2a22ee2 100644
      if (gbsMode)
 diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
 new file mode 100644
-index 0000000..f9e82b9
+index 0000000..1ade247
 --- /dev/null
 +++ b/arm9/source/slotmenu.cpp
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,205 @@
 +#include <nds.h>
 +#include <stdio.h>
 +#include <time.h>
@@ -549,6 +549,7 @@ index 0000000..f9e82b9
 +#include "menu.h"
 +#include "statefile.h"
 +#include "store.h"
++#include "strip.h"
 +}
 +
 +#include "menu_small_bin.h"
@@ -558,6 +559,8 @@ index 0000000..f9e82b9
 +#define SCREEN_BLACK 0x8010
 +#define SCREEN_DIMMED 0x8008
 +#define ANY_KEY 0xfff
++#define STATUS_FRAMES 30
++#define NO_STRIP 0x8842
 +
 +extern int keysPressed;
 +extern int lastKeysPressed;
@@ -566,7 +569,8 @@ index 0000000..f9e82b9
 +
 +static canvas_t canvas = { (uint16_t*)0x06200000, SCREEN_W, SCREEN_H };
 +static font_t tinyFont, smallFont;
-+static menu_skin_t skin = { &tinyFont, &smallFont, menu_wood_bin };
++static u16 strip[STRIP_PIXELS];
++static menu_skin_t skin = { &tinyFont, &smallFont, menu_wood_bin, strip };
 +static state_extra_t extras[MENU_SLOTS];
 +static state_extra_t current;
 +
@@ -638,15 +642,35 @@ index 0000000..f9e82b9
 +    return out;
 +}
 +
++static void readStrip() {
++    if (strip_read("fat:", strip))
++        return;
++    for (int i=0; i<STRIP_PIXELS; i++)
++        strip[i] = NO_STRIP;
++}
++
++static void readStatus(status_t* status) {
++    time_t now = time(NULL);
++    struct tm* date = localtime(&now);
++    u32 battery = getBatteryLevel();
++    status->hour = date->tm_hour;
++    status->minute = date->tm_min;
++    status->battery = battery & 15;
++    status->charging = battery & BIT(7);
++}
++
 +static menu_action_t chooseAction(menu_t* menu) {
++    readStatus(&menu->status);
 +    draw_menu(&canvas, &skin, menu, NULL);
 +    REG_MASTER_BRIGHT_SUB = 0;
-+    while (true) {
++    for (int frame=1;; frame++) {
 +        swiWaitForVBlank();
 +        readKeys();
 +        menu_t before = *menu;
++        if (frame % STATUS_FRAMES == 0)
++            readStatus(&menu->status);
 +        menu_action_t action = menu_keys(menu, menuKeys(keysPressed), menuKeys(keysPressed & ~lastKeysPressed));
-+        if (action == MENU_REDRAW)
++        if (action == MENU_REDRAW || (action == MENU_NOTHING && !same_status(&menu->status, &before.status)))
 +            draw_menu(&canvas, &skin, menu, &before);
 +        else if (action != MENU_NOTHING)
 +            return action;
@@ -687,6 +711,7 @@ index 0000000..f9e82b9
 +    REG_MASTER_BRIGHT = SCREEN_DIMMED;
 +
 +    settings_read("fat:", &settings);
++    readStrip();
 +    menu_open(&menu, !gbsMode, true, settings.confirm_load);
 +    if (menu.states)
 +        readSlots(&menu);

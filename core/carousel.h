@@ -8,7 +8,7 @@
 #define SLIDE_FRAMES 14
 #define CART_UNIT 256
 #define MIDDLE_X 128
-#define ROW_Y 22
+#define ROW_Y 15
 #define ROW_STEP 23
 #define FOOTER_Y 160
 

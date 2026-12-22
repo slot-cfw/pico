@@ -207,6 +207,12 @@ static place_t springing(float u)
     return card(mix(PRESS, FAR, ease_out(span(u, LATCH_END, SPRUNG_END))), 1);
 }
 
+place_t motion_seated(system_id_t system)
+{
+    const shape_t *shape = &shapes[system];
+    return placed(MIDDLE_X, SEATED_Y + shape->seated_h, shape->seated_w, shape->seated_h, LEVEL_FULL);
+}
+
 place_t motion_top(const carousel_t *carousel)
 {
     if (carousel->system != SYSTEM_NDS || carousel->motion == MOTION_NONE)
