@@ -7,7 +7,6 @@
 
 #define WHITE COLOR(0xff, 0xff, 0xff)
 #define FAINT COLOR(0x98, 0x94, 0x90)
-#define KEY_INK COLOR(0x18, 0x10, 0x08)
 #define LOW COLOR(0xe8, 0x48, 0x40)
 #define CHARGED COLOR(0x70, 0xd0, 0x78)
 #define EDGE 10
@@ -127,27 +126,13 @@ void draw_carousel_bottom(canvas_t *canvas, const theme_t *theme, const carousel
     draw_status(canvas, theme, status);
 }
 
-static int draw_chip(canvas_t *canvas, const theme_t *theme, int x, const char *hint)
-{
-    char key[8];
-    const char *name = strchr(hint, ' ');
-    snprintf(key, sizeof(key), "%.*s", (int)(name - hint), hint);
-    int height = font_height(theme->tiny);
-    int w = text_width(theme->tiny, key) + 4;
-    canvas_rect(canvas, x, CHIP_Y + 1, w, height - 2, WHITE);
-    canvas_text(canvas, theme->tiny, x + 2, CHIP_Y, key, KEY_INK);
-    x += w + 3;
-    canvas_text_spaced(canvas, theme->tiny, x, CHIP_Y, name + 1, WHITE, SPACE);
-    return x + spaced_width(theme->tiny, name + 1, SPACE) + 14;
-}
-
 static void draw_chips(canvas_t *canvas, const theme_t *theme, const char *left, const char *right)
 {
     int x = MENU_X;
     if (left)
-        x = draw_chip(canvas, theme, x, left);
+        x = canvas_chip(canvas, theme->tiny, x, CHIP_Y, left) + 14;
     if (right)
-        draw_chip(canvas, theme, x, right);
+        canvas_chip(canvas, theme->tiny, x, CHIP_Y, right);
 }
 
 static int row_y(const theme_t *theme, int row)

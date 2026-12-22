@@ -43,3 +43,5 @@ int spaced_width(const font_t *font, const char *text, int space);
 void canvas_text_spaced(canvas_t *canvas, const font_t *font, int x, int y, const char *text, uint16_t color, int space);
 int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color);
 int canvas_text_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color);
+int chip_width(const font_t *font, const char *hint);
+int canvas_chip(canvas_t *canvas, const font_t *font, int x, int y, const char *hint);

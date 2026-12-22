@@ -25,7 +25,7 @@ typedef struct
 static const struct
 {
     uint16_t mark;
-    const char *letters;
+    char letters[13];
     uint16_t made[12];
 } accents[] = {
     { 0x300, "AEIOUaeiou", { 0xc0, 0xc8, 0xcc, 0xd2, 0xd9, 0xe0, 0xe8, 0xec, 0xf2, 0xf9 } },
@@ -388,4 +388,33 @@ int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, i
 int canvas_text_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
 {
     return draw_lines(canvas, font, x, y, w, max_lines, text, color, false);
+}
+
+#define CHIP_WHITE COLOR(0xff, 0xff, 0xff)
+#define CHIP_INK COLOR(0x18, 0x10, 0x08)
+#define CHIP_SPACE 1
+
+static const char *chip_name(const char *hint)
+{
+    while (*hint && *hint != ' ')
+        hint++;
+    return hint;
+}
+
+int chip_width(const font_t *font, const char *hint)
+{
+    const char *name = chip_name(hint);
+    return span_width(font, hint, name) + 7 + (*name ? spaced_width(font, name + 1, CHIP_SPACE) : 0);
+}
+
+int canvas_chip(canvas_t *canvas, const font_t *font, int x, int y, const char *hint)
+{
+    const char *name = chip_name(hint);
+    int w = span_width(font, hint, name) + 4;
+    canvas_rect(canvas, x, y + 1, w, font_height(font) - 2, CHIP_WHITE);
+    pen_t pen = { canvas, font, x + 2, y, CHIP_INK, 0 };
+    draw_span(&pen, hint, name);
+    if (*name)
+        canvas_text_spaced(canvas, font, x + w + 3, y, name + 1, CHIP_WHITE, CHIP_SPACE);
+    return x + chip_width(font, hint);
 }

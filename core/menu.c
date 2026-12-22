@@ -1,0 +1,310 @@
+#include "menu.h"
+
+#include <string.h>
+
+#define WHITE COLOR(0xff, 0xff, 0xff)
+#define FAINT COLOR(0x98, 0x94, 0x90)
+#define OUTLINE COLOR(0x60, 0x58, 0x52)
+#define SPACE 1
+#define ROWS_X 42
+#define ROWS_Y 31
+#define ROWS_STEP 24
+#define ARROW_X 30
+#define CHIP_Y 167
+#define CHIP_GAP 14
+#define GRID_TITLE_Y 5
+#define GRID_X 11
+#define GRID_Y 26
+#define GRID_STEP_X 121
+#define GRID_STEP_Y 68
+#define CELL_W 113
+#define CELL_H 54
+#define CELL_BORDER 2
+#define CELL_EDGE 3
+#define QUESTION_Y 82
+#define NOTICE_Y 72
+#define DETAIL_Y 114
+
+static const char row_names[][18] = {
+    [MENU_RESUME] = "RESUME",
+    [MENU_SAVE] = "SAVE STATE",
+    [MENU_LOAD] = "LOAD STATE",
+    [MENU_RESET] = "RESET",
+    [MENU_QUIT] = "QUIT TO LAUNCHER",
+};
+
+static const char questions[][28] = {
+    [MENU_SAVE] = "CONFIRM TO OVERWRITE STATE",
+    [MENU_LOAD] = "CONFIRM TO LOAD STATE",
+    [MENU_RESET] = "CONFIRM TO RESET",
+};
+
+static const char months[12][4] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
+
+void menu_open(menu_t *menu, bool states, bool leave, bool confirm_load)
+{
+    memset(menu, 0, sizeof(*menu));
+    menu->states = states;
+    menu->leave = leave;
+    menu->confirm_load = confirm_load;
+}
+
+int menu_rows(const menu_t *menu, menu_action_t *rows)
+{
+    int count = 0;
+    rows[count++] = MENU_RESUME;
+    if (menu->states)
+    {
+        rows[count++] = MENU_SAVE;
+        rows[count++] = MENU_LOAD;
+    }
+    if (menu->leave)
+    {
+        rows[count++] = MENU_RESET;
+        rows[count++] = MENU_QUIT;
+    }
+    return count;
+}
+
+static menu_action_t ask(menu_t *menu, menu_action_t action)
+{
+    menu->asking = action;
+    menu->page = PAGE_ASK;
+    return MENU_REDRAW;
+}
+
+static menu_action_t rows_keys(menu_t *menu, unsigned pressed)
+{
+    menu_action_t rows[5];
+    int count = menu_rows(menu, rows);
+    if (pressed & MENU_KEY_B)
+        return MENU_RESUME;
+    if (pressed & MENU_KEY_A)
+    {
+        menu_action_t action = rows[menu->row];
+        if (action == MENU_RESET)
+            return ask(menu, action);
+        if (action != MENU_SAVE && action != MENU_LOAD)
+            return action;
+        menu->page = action == MENU_SAVE ? PAGE_SAVE : PAGE_LOAD;
+        return MENU_REDRAW;
+    }
+    int row = menu->row;
+    if (pressed & MENU_KEY_UP)
+        row = row > 0 ? row - 1 : count - 1;
+    else if (pressed & MENU_KEY_DOWN)
+        row = row < count - 1 ? row + 1 : 0;
+    if (row == menu->row)
+        return MENU_NOTHING;
+    menu->row = row;
+    return MENU_REDRAW;
+}
+
+static menu_action_t grid_keys(menu_t *menu, unsigned pressed)
+{
+    if (pressed & MENU_KEY_B)
+    {
+        menu->page = PAGE_ROWS;
+        return MENU_REDRAW;
+    }
+    bool used = menu->slots[menu->slot].used;
+    if (pressed & MENU_KEY_A)
+    {
+        if (menu->page == PAGE_SAVE)
+            return used ? ask(menu, MENU_SAVE) : MENU_SAVE;
+        if (!used)
+            return MENU_NOTHING;
+        return menu->confirm_load ? ask(menu, MENU_LOAD) : MENU_LOAD;
+    }
+    int slot = menu->slot;
+    if (pressed & MENU_KEY_LEFT)
+        slot &= ~1;
+    else if (pressed & MENU_KEY_RIGHT)
+        slot |= 1;
+    else if (pressed & MENU_KEY_UP)
+        slot &= ~2;
+    else if (pressed & MENU_KEY_DOWN)
+        slot |= 2;
+    if (slot == menu->slot)
+        return MENU_NOTHING;
+    menu->slot = slot;
+    return MENU_REDRAW;
+}
+
+static menu_action_t ask_keys(menu_t *menu, unsigned pressed)
+{
+    if (!(pressed & (MENU_KEY_A | MENU_KEY_B)))
+        return MENU_NOTHING;
+    menu->page = menu->asking == MENU_RESET ? PAGE_ROWS : menu->asking == MENU_SAVE ? PAGE_SAVE : PAGE_LOAD;
+    return pressed & MENU_KEY_B ? MENU_REDRAW : menu->asking;
+}
+
+menu_action_t menu_keys(menu_t *menu, unsigned held, unsigned pressed)
+{
+    if (!menu->released)
+    {
+        menu->released = held == 0;
+        return MENU_NOTHING;
+    }
+    if (menu->page == PAGE_ROWS)
+        return rows_keys(menu, pressed);
+    if (menu->page == PAGE_ASK)
+        return ask_keys(menu, pressed);
+    return grid_keys(menu, pressed);
+}
+
+static void draw_wood(canvas_t *canvas, const menu_skin_t *skin, int x, int y, int w, int h)
+{
+    uint16_t colors[MENU_WOOD_COLORS];
+    for (int i = 0; i < MENU_WOOD_COLORS; i++)
+        colors[i] = OPAQUE | skin->wood[i * 2] | skin->wood[i * 2 + 1] << 8;
+    for (int row = y; row < y + h; row++)
+    {
+        int from = row % (MENU_WOOD_H * 2);
+        if (from >= MENU_WOOD_H)
+            from = MENU_WOOD_H * 2 - 1 - from;
+        const uint8_t *grain = skin->wood + MENU_WOOD_COLORS * 2 + from * SCREEN_W / 2;
+        uint16_t *to = canvas->pixels + row * canvas->w;
+        for (int at = x; at < x + w; at++)
+            to[at] = colors[grain[at / 2] >> (at % 2 * 4) & 15];
+    }
+}
+
+static void draw_centered(canvas_t *canvas, const font_t *font, int y, const char *text, uint16_t color, int space)
+{
+    canvas_text_spaced(canvas, font, (SCREEN_W - spaced_width(font, text, space)) / 2, y, text, color, space);
+}
+
+static void draw_frame(canvas_t *canvas, int x, int y, int w, int h, int line, uint16_t color)
+{
+    canvas_rect(canvas, x, y, w, line, color);
+    canvas_rect(canvas, x, y + h - line, w, line, color);
+    canvas_rect(canvas, x, y, line, h, color);
+    canvas_rect(canvas, x + w - line, y, line, h, color);
+}
+
+static void draw_chips(canvas_t *canvas, const menu_skin_t *skin, int x, const char *left, const char *right)
+{
+    x = canvas_chip(canvas, skin->tiny, x, CHIP_Y, left);
+    canvas_chip(canvas, skin->tiny, x + CHIP_GAP, CHIP_Y, right);
+}
+
+static void draw_row(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, int row)
+{
+    menu_action_t rows[5];
+    menu_rows(menu, rows);
+    int y = ROWS_Y + row * ROWS_STEP;
+    bool chosen = row == menu->row;
+    draw_wood(canvas, skin, 0, y, SCREEN_W, ROWS_STEP);
+    for (int i = 0; chosen && i < 5; i++)
+        canvas_rect(canvas, ARROW_X + i, y + ROWS_STEP / 2 - 4 + i, 1, 9 - i * 2, WHITE);
+    canvas_text_spaced(canvas, skin->small, ROWS_X, y + (ROWS_STEP - font_height(skin->small)) / 2, row_names[rows[row]], chosen ? WHITE : FAINT, SPACE);
+}
+
+static char *put_two(char *at, unsigned value)
+{
+    *at++ = '0' + value / 10 % 10;
+    *at++ = '0' + value % 10;
+    return at;
+}
+
+static void draw_info(canvas_t *canvas, const menu_skin_t *skin, const menu_slot_t *slot, int index, int x, int y, uint16_t color)
+{
+    char text[8] = { '1' + index };
+    canvas_text(canvas, skin->small, x, y, text, color);
+    y += 19;
+    if (!slot->used)
+    {
+        canvas_text(canvas, skin->tiny, x, y, "EMPTY", color);
+        return;
+    }
+    if (!slot->dated || slot->month < 1 || slot->month > 12)
+        return;
+    char *at = slot->day < 10 ? text : put_two(text, slot->day);
+    if (slot->day < 10)
+        *at++ = '0' + slot->day;
+    *at++ = ' ';
+    memcpy(at, months[slot->month - 1], 4);
+    canvas_text(canvas, skin->tiny, x, y, text, color);
+    at = put_two(text, slot->hour);
+    *at++ = ':';
+    *put_two(at, slot->minute) = 0;
+    canvas_text(canvas, skin->tiny, x, y + font_height(skin->tiny) + 1, text, color);
+}
+
+static void draw_cell(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, int index)
+{
+    const menu_slot_t *slot = &menu->slots[index];
+    bool chosen = index == menu->slot;
+    int x = GRID_X + index % 2 * GRID_STEP_X;
+    int y = GRID_Y + index / 2 * GRID_STEP_Y;
+    draw_wood(canvas, skin, x, y, CELL_W, CELL_H);
+    if (chosen)
+        draw_frame(canvas, x, y, CELL_W, CELL_H, CELL_BORDER, WHITE);
+    x += CELL_EDGE;
+    y += CELL_EDGE;
+    if (slot->used && slot->picture)
+        for (int row = 0; row < MENU_PICTURE_H; row++)
+            for (int at = 0; at < MENU_PICTURE_W; at++)
+                canvas->pixels[(y + row) * canvas->w + x + at] = OPAQUE | slot->picture[row * MENU_PICTURE_W + at];
+    else
+        draw_frame(canvas, x, y, MENU_PICTURE_W, MENU_PICTURE_H, 1, OUTLINE);
+    draw_info(canvas, skin, slot, index, x + MENU_PICTURE_W + 5, y, chosen ? WHITE : FAINT);
+}
+
+static void draw_question(canvas_t *canvas, const menu_skin_t *skin, menu_action_t asking)
+{
+    static const char back[] = "B BACK";
+    static const char confirm[] = "A CONFIRM";
+    draw_centered(canvas, skin->small, QUESTION_Y, questions[asking], WHITE, SPACE);
+    int width = chip_width(skin->tiny, back) + CHIP_GAP + chip_width(skin->tiny, confirm);
+    draw_chips(canvas, skin, (SCREEN_W - width) / 2, back, confirm);
+}
+
+void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, const menu_t *before)
+{
+    bool all = !before || before->page != menu->page;
+    if (all)
+        draw_wood(canvas, skin, 0, 0, SCREEN_W, SCREEN_H);
+    if (menu->page == PAGE_ASK)
+    {
+        if (all)
+            draw_question(canvas, skin, menu->asking);
+        return;
+    }
+    if (menu->page == PAGE_ROWS)
+    {
+        menu_action_t rows[5];
+        int count = menu_rows(menu, rows);
+        for (int row = 0; row < count; row++)
+            if (all || row == menu->row || row == before->row)
+                draw_row(canvas, skin, menu, row);
+        if (all)
+            draw_chips(canvas, skin, ROWS_X, "B RESUME", "A SELECT");
+        return;
+    }
+    for (int i = 0; i < MENU_SLOTS; i++)
+        if (all || i == menu->slot || i == before->slot)
+            draw_cell(canvas, skin, menu, i);
+    if (all)
+    {
+        bool saving = menu->page == PAGE_SAVE;
+        draw_centered(canvas, skin->small, GRID_TITLE_Y, row_names[saving ? MENU_SAVE : MENU_LOAD], WHITE, SPACE);
+        draw_chips(canvas, skin, ROWS_X, "B BACK", saving ? "A SAVE" : "A LOAD");
+    }
+}
+
+void draw_notice(canvas_t *canvas, const menu_skin_t *skin, const char *title, const char *detail)
+{
+    draw_wood(canvas, skin, 0, 0, SCREEN_W, SCREEN_H);
+    draw_centered(canvas, skin->small, NOTICE_Y, title, WHITE, SPACE);
+    draw_centered(canvas, skin->tiny, DETAIL_Y, detail, FAINT, 0);
+}
+
+void draw_progress(canvas_t *canvas, const menu_skin_t *skin, const char *title, int percent)
+{
+    percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    draw_notice(canvas, skin, title, "Do not turn the console off");
+    draw_frame(canvas, MENU_BAR_X - 2, MENU_BAR_Y - 2, MENU_BAR_W + 4, MENU_BAR_H + 4, 1, FAINT);
+    canvas_rect(canvas, MENU_BAR_X, MENU_BAR_Y, MENU_BAR_W * percent / 100, MENU_BAR_H, WHITE);
+}
