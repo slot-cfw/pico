@@ -80,7 +80,7 @@ for step in "$@"; do
             keys=
             for key in $(echo "$step" | tr + ' '); do keys="$keys $(name "$key")"; done
             for key in $keys; do xdotool keydown "$key"; done
-            case $step in *+*) sleep 0.6 ;; *) sleep 0.12 ;; esac
+            case $step in *+*) sleep 1 ;; *) sleep 0.12 ;; esac
             for key in $keys; do xdotool keyup "$key"; done
             sleep 0.7
             ;;

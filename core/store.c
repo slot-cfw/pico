@@ -22,7 +22,6 @@ static const struct
     size_t offset;
     bool normally;
 } switches[] = {
-    { "save_on_eject_nds", offsetof(settings_t, save_on_eject) + SYSTEM_NDS * sizeof(bool), false },
     { "save_on_eject_gbc", offsetof(settings_t, save_on_eject) + SYSTEM_GBC * sizeof(bool), true },
     { "save_on_eject_gb", offsetof(settings_t, save_on_eject) + SYSTEM_GB * sizeof(bool), true },
 };

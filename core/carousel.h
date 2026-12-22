@@ -8,7 +8,7 @@
 #define SLIDE_FRAMES 14
 #define CART_UNIT 256
 #define MIDDLE_X 128
-#define ROW_Y 38
+#define ROW_Y 50
 #define ROW_STEP 23
 #define FOOTER_Y 160
 
@@ -48,7 +48,6 @@ typedef struct
 
 typedef enum
 {
-    ROW_EJECT_NDS,
     ROW_EJECT_GBC,
     ROW_EJECT_GB,
     ROW_PICO_LAUNCHER,

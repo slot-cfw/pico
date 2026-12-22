@@ -258,9 +258,10 @@ static settings_action_t tap(int *row, settings_t *settings, int x, int y)
 static void switches_turn_on_and_off(void)
 {
     settings_t settings = { 0 };
-    static const int rows[] = { ROW_EJECT_NDS, ROW_EJECT_GBC, ROW_EJECT_GB };
-    bool *const switches[] = { &settings.save_on_eject[SYSTEM_NDS], &settings.save_on_eject[SYSTEM_GBC], &settings.save_on_eject[SYSTEM_GB] };
-    for (int i = 0; i < 3; i++)
+    static const int rows[] = { ROW_EJECT_GBC, ROW_EJECT_GB };
+    bool *const switches[] = { &settings.save_on_eject[SYSTEM_GBC], &settings.save_on_eject[SYSTEM_GB] };
+    CHECK(ROW_COUNT == 3);
+    for (int i = 0; i < 2; i++)
     {
         int row = rows[i];
         CHECK(set(&row, &settings, (input_t){ .right = true }) == SETTINGS_CHANGED && *switches[i]);
@@ -280,7 +281,7 @@ static void settings_answer_to_touch(void)
     int row = 1;
     settings_t settings = { 0 };
     CHECK(tap(&row, &settings, 210, ROW_Y + 8) == SETTINGS_CHANGED);
-    CHECK(settings.save_on_eject[SYSTEM_NDS] && row == 0);
+    CHECK(settings.save_on_eject[SYSTEM_GBC] && row == 0);
     CHECK(tap(&row, &settings, 100, ROW_Y + ROW_PICO_LAUNCHER * ROW_STEP + 8) == SETTINGS_PICO_LAUNCHER);
     CHECK(tap(&row, &settings, 50, FOOTER_Y + 4) == SETTINGS_CLOSE);
     CHECK(tap(&row, &settings, 100, ROW_Y - 4) == SETTINGS_STAY);

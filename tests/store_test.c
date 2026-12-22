@@ -1,20 +1,20 @@
 #include "check.h"
 #include "store.h"
 
-#define SWITCHES "save_on_eject_nds=off\nsave_on_eject_gbc=off\nsave_on_eject_gb=off\n"
+#define SWITCHES "save_on_eject_gbc=off\nsave_on_eject_gb=off\n"
 
-static bool saves_ds(const char *root)
+static bool saves_gb(const char *root)
 {
     settings_t settings;
     settings_read(root, &settings);
-    return settings.save_on_eject[SYSTEM_NDS];
+    return settings.save_on_eject[SYSTEM_GB];
 }
 
 static void keeps_lines_it_does_not_know(void)
 {
     const char *root = temp_root();
-    put_text(root, "_slot/settings.txt", "eject_gba=on\r\nsave_on_eject_nds=on\nlast");
-    CHECK(saves_ds(root));
+    put_text(root, "_slot/settings.txt", "eject_gba=on\r\nsave_on_eject_gb=off\nlast");
+    CHECK(!saves_gb(root));
     settings_t settings = { 0 };
     CHECK(settings_write(root, &settings));
     CHECK(has_text(root, "_slot/settings.txt", "eject_gba=on\nlast\n" SWITCHES));
@@ -24,15 +24,15 @@ static void keeps_lines_it_does_not_know(void)
 static void survives_power_loss_while_writing(void)
 {
     const char *root = temp_root();
-    put_text(root, "_slot/settings.txt", "save_on_eject_nds=on\n");
+    put_text(root, "_slot/settings.txt", "save_on_eject_gb=off\n");
     put_text(root, "_slot/settings.txt.new", "save");
-    CHECK(saves_ds(root));
+    CHECK(!saves_gb(root));
     unlink(in_root(root, "_slot/settings.txt"));
-    put_text(root, "_slot/settings.txt.new", "save_on_eject_nds=on\n");
-    CHECK(saves_ds(root));
-    settings_t settings = { 0 };
+    put_text(root, "_slot/settings.txt.new", "save_on_eject_gb=off\n");
+    CHECK(!saves_gb(root));
+    settings_t settings = { .save_on_eject = { [SYSTEM_GB] = true } };
     CHECK(settings_write(root, &settings));
-    CHECK(!saves_ds(root));
+    CHECK(saves_gb(root));
     CHECK(access(in_root(root, "_slot/settings.txt.new"), F_OK) != 0);
     remove_tree(root);
 }
@@ -42,35 +42,33 @@ static void switches_have_the_agreed_defaults(void)
     const char *root = temp_root();
     settings_t settings;
     settings_read(root, &settings);
-    CHECK(!settings.save_on_eject[SYSTEM_NDS]);
     CHECK(settings.save_on_eject[SYSTEM_GBC] && settings.save_on_eject[SYSTEM_GB]);
-    put_text(root, "_slot/settings.txt", "save_on_eject_nds=maybe\nsave_on_eject_gb=\n");
+    put_text(root, "_slot/settings.txt", "save_on_eject_gbc=maybe\nsave_on_eject_gb=\n");
     settings_read(root, &settings);
-    CHECK(settings.save_on_eject[SYSTEM_GB]);
+    CHECK(settings.save_on_eject[SYSTEM_GBC] && settings.save_on_eject[SYSTEM_GB]);
     remove_tree(root);
 }
 
 static void switches_survive_a_round_trip(void)
 {
     const char *root = temp_root();
-    settings_t settings = { .save_on_eject = { [SYSTEM_NDS] = true } };
+    settings_t settings = { .save_on_eject = { [SYSTEM_GBC] = true } };
     CHECK(settings_write(root, &settings) && settings_write(root, &settings));
     settings_t read;
     settings_read(root, &read);
-    CHECK(read.save_on_eject[SYSTEM_NDS]);
-    CHECK(!read.save_on_eject[SYSTEM_GBC] && !read.save_on_eject[SYSTEM_GB]);
-    CHECK(has_text(root, "_slot/settings.txt", "save_on_eject_nds=on\nsave_on_eject_gbc=off\nsave_on_eject_gb=off\n"));
+    CHECK(read.save_on_eject[SYSTEM_GBC] && !read.save_on_eject[SYSTEM_GB]);
+    CHECK(has_text(root, "_slot/settings.txt", "save_on_eject_gbc=on\nsave_on_eject_gb=off\n"));
     remove_tree(root);
 }
 
 static void lost_writes_keep_the_old_settings(void)
 {
     const char *root = temp_root();
-    put_text(root, "_slot/settings.txt", "save_on_eject_nds=on\n");
+    put_text(root, "_slot/settings.txt", "save_on_eject_gb=off\n");
     CHECK(symlink("/dev/null", in_root(root, "_slot/settings.txt.new")) == 0);
-    settings_t settings = { 0 };
+    settings_t settings = { .save_on_eject = { [SYSTEM_GB] = true } };
     CHECK(!settings_write(root, &settings));
-    CHECK(saves_ds(root));
+    CHECK(!saves_gb(root));
     struct stat info;
     CHECK(lstat(in_root(root, "_slot/settings.txt.new"), &info) != 0);
     remove_tree(root);

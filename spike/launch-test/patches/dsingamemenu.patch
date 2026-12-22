@@ -37,7 +37,7 @@ index 3b96719..b545485 100644
  	$(V)rm -rf $(BUILDDIR) $(BIN)
  
 diff --git a/source/arm7/source/main.cpp b/source/arm7/source/main.cpp
-index cfd18f4..dbada25 100644
+index cfd18f4..84b417a 100644
 --- a/source/arm7/source/main.cpp
 +++ b/source/arm7/source/main.cpp
 @@ -2,7 +2,7 @@
@@ -49,6 +49,15 @@ index cfd18f4..dbada25 100644
  //   1. It checks that the arm9 binary of the game contains the SDK function that the menu hooks (OS_IrqHandler).
  //   2. It indexes the cheats of the game in usrcheat.dat (CheatDatabase).
  //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file.
+@@ -371,7 +371,7 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
+     u32 residentBinSize = saveStates ? resident_bin_size : residentLite_bin_size;
+     auto blob = (const cheat_menu_resident_t*)residentBin;
+     u32 residentOffset = align32(sizeof(cheat_menu_list_header_t) + activeCheatsSize);
+-    u32 dldiOffset = align32(blob->totalSize);
++    u32 dldiOffset = align32(saveStates && blob->totalSize < RTS_RESIDENT_ROOM ? RTS_RESIDENT_ROOM : blob->totalSize);
+     // DSInGameMenu: the arm7 part of the save states follows the DLDI driver.
+     u32 arm7Offset = dldiOffset + align32(driverSize);
+     u32 residentSize = arm7Offset + (saveStates ? saveStates_getArm7PartSize() : 0);
 diff --git a/source/arm9/source/main.cpp b/source/arm9/source/main.cpp
 index e242654..b6313f0 100644
 --- a/source/arm9/source/main.cpp
@@ -2273,7 +2282,7 @@ index 0000000..734f160
 +    return (s32)(u32)__aeabi_idivmod(number, divisor);
 +}
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
-index 39acd8d..389c542 100644
+index 39acd8d..1f59dcc 100644
 --- a/source/savestates/common/SaveStates.h
 +++ b/source/savestates/common/SaveStates.h
 @@ -18,8 +18,8 @@
@@ -2287,7 +2296,16 @@ index 39acd8d..389c542 100644
  #define RTS_STATE_EXTENSION             ".rts"
  /// @brief Number of slots in the state file of a game.
  #define RTS_STATE_SLOTS                 4
-@@ -41,6 +41,8 @@
+@@ -28,6 +28,8 @@
+ /// @brief Maximum number of sector runs of the state file.
+ #define RTS_STATE_MAX_FILE_RUNS         16
+ #define RTS_SECTOR_SIZE                 512
++#define RTS_RESIDENT_ROOM               10240
++#define RTS_ARM7_ROOM                   5120
+ 
+ #define RTS_PALETTE_ADDRESS             0x05000000
+ #define RTS_PALETTE_SIZE                0x800
+@@ -41,6 +43,8 @@
  #define RTS_VRAM_BANK_COUNT             9
  #define RTS_RAM_ADDRESS                 0x02000000
  #define RTS_RAM_SIZE                    0x400000
@@ -2296,7 +2314,7 @@ index 39acd8d..389c542 100644
  /// @brief The shared WRAM (when mapped to the arm7) and the arm7 WRAM.
  #define RTS_ARM7_WRAM_ADDRESS           0x037F8000
  #define RTS_ARM7_WRAM_SIZE              0x18000
-@@ -171,6 +173,7 @@ typedef struct
+@@ -171,6 +175,7 @@ typedef struct
  #define RTS_ARM7_CMD_READ               3 // read the arm7 sections into its memory (status DONE)
  #define RTS_ARM7_CMD_RESUME             4 // continue the game where it paused (status IDLE)
  #define RTS_ARM7_CMD_RESUME_LOADED      5 // continue the game from the loaded state (status IDLE)
@@ -2304,7 +2322,7 @@ index 39acd8d..389c542 100644
  
  #define RTS_ARM7_STATUS_IDLE            0
  #define RTS_ARM7_STATUS_PAUSED          1
-@@ -181,10 +184,14 @@ typedef struct
+@@ -181,10 +186,14 @@ typedef struct
  #define RTS_MENU_REQUEST_NONE           0
  #define RTS_MENU_REQUEST_SAVE           1
  #define RTS_MENU_REQUEST_LOAD           2
@@ -2322,7 +2340,7 @@ index 39acd8d..389c542 100644
  
  /// @brief The cheat list always starts with the marker cheat. Its last instruction is a C2 opcode (execute the code that
  ///        follows, here 8 bytes of ARM code), which the arm7 cheat engine of Pico Loader runs on every arm7 vblank.
-@@ -200,12 +207,11 @@ typedef struct
+@@ -200,12 +209,11 @@ typedef struct
  #define RTS_PAUSED_CHEATS               1
  
  /// @brief The file where the menu keeps the VRAM bank that it borrows to draw on (see savestates/menu/canvas.c).
@@ -2337,7 +2355,7 @@ index 39acd8d..389c542 100644
  ///        256x192 pixels of 15-bit color with bit 15 set, row by row, of RTS_SCREEN_SECTORS sectors each.
  #define RTS_MENU_SCREENS_PATH           RTS_MENU_DIRECTORY "/screens.bin"
  #define RTS_SCREEN_SAVING               0
-@@ -220,10 +226,16 @@ typedef struct
+@@ -220,10 +228,16 @@ typedef struct
  #define RTS_SCREEN_LOAD_BROKEN          9 // reading failed after the memory of the game was overwritten
  #define RTS_SCREEN_COUNT                10
  #define RTS_SCREEN_SECTORS              (256 * 192 * 2 / 512)
@@ -2356,7 +2374,7 @@ index 39acd8d..389c542 100644
  
  /// @brief Colors of the menu (rts_resident_t::menuColors), from the theme of Pico Launcher: 15-bit, with bit 15 set
  ///        when the parasite could compute them.
-@@ -274,7 +286,10 @@ typedef struct __attribute__((aligned(32)))
+@@ -274,7 +288,10 @@ typedef struct __attribute__((aligned(32)))
      ///        read the clock (written by the arm7).
      volatile u32 date;
      volatile u32 time;
@@ -2368,7 +2386,7 @@ index 39acd8d..389c542 100644
      /// @brief Messages to the arm9 that the arm7 part sends when it continues (written by the arm9).
      volatile u32 arm9FifoCount;
      volatile u32 arm9Fifo[RTS_FIFO_WORDS];
-@@ -285,10 +300,9 @@ typedef struct __attribute__((aligned(32)))
+@@ -285,10 +302,9 @@ typedef struct __attribute__((aligned(32)))
      u32 slot;
      /// @brief RTS_MENU_REQUEST_*, set by the menu when it closes.
      u32 menuRequest;
@@ -2380,7 +2398,7 @@ index 39acd8d..389c542 100644
      u32 padding3[3];
      /// @brief The sectors of the screens of a save or load, or 0 runs if there are none (set by the parasite).
      u32 screensRunCount;
-@@ -296,8 +310,7 @@ typedef struct __attribute__((aligned(32)))
+@@ -296,8 +312,7 @@ typedef struct __attribute__((aligned(32)))
      /// @brief The sectors of the VRAM file of the menu, or 0 runs if there is none (set by the parasite).
      u32 swapRunCount;
      rts_sector_run_t swapRuns[RTS_MENU_MAX_FILE_RUNS];
@@ -2537,7 +2555,7 @@ index 0000000..331c7db
 +        OAM_SUB[i * 4] = OBJ_DISABLED;
 +}
 diff --git a/source/savestates/parasite/saveStatesParasite.h b/source/savestates/parasite/saveStatesParasite.h
-index 01ac012..c32a69b 100644
+index 01ac012..fa83e4b 100644
 --- a/source/savestates/parasite/saveStatesParasite.h
 +++ b/source/savestates/parasite/saveStatesParasite.h
 @@ -12,7 +12,6 @@
@@ -2548,7 +2566,17 @@ index 01ac012..c32a69b 100644
  
  #define NDS_HEADER_TWL_ARM7I_ROM_OFFSET     0x1D0 // nds_header_twl_t::arm7iRomOffset
  #define NDS_HEADER_TWL_TITLE_ID_OFFSET      0x230 // nds_header_twl_t::titleId
-@@ -134,22 +133,35 @@ static inline bool saveStates_prepareRuns(const char* path, u32 size, bool creat
+@@ -77,7 +76,8 @@ static inline u32 saveStates_align32(u32 value)
+ /// @brief The room for the arm7 part of the save states in the cheat list, after the DLDI driver.
+ static inline u32 saveStates_getArm7PartSize()
+ {
+-    return saveStates_align32(((const rts_arm7_header_t*)resident7_bin)->totalSize);
++    u32 size = ((const rts_arm7_header_t*)resident7_bin)->totalSize;
++    return saveStates_align32(size > RTS_ARM7_ROOM ? size : RTS_ARM7_ROOM);
+ }
+ 
+ /// @brief Copies the arm7 part of the save states to \p arm7Offset from the start of the resident part.
+@@ -134,22 +134,35 @@ static inline bool saveStates_prepareRuns(const char* path, u32 size, bool creat
      return ok;
  }
  
@@ -2590,6 +2618,43 @@ index 01ac012..c32a69b 100644
          {
              saveStates_prepareRuns(RTS_MENU_SCREENS_PATH, RTS_SCREENS_SECTORS * RTS_SECTOR_SIZE, false,
                  saveStates->screensRuns, RTS_MENU_MAX_FILE_RUNS, &saveStates->screensRunCount);
+@@ -180,6 +193,27 @@ static inline bool saveStates_getFilePath(const char* romPath, u32 romPathSize,
+     return true;
+ }
+ 
++static inline bool saveStates_clearNewSlots(const char* path)
++{
++    alignas(4) static u8 empty[RTS_SECTOR_SIZE];
++    FIL file;
++    if (f_open(&file, path, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
++        return false;
++    const u32 slotSize = RTS_STATE_SECTORS * RTS_SECTOR_SIZE;
++    const u32 size = f_size(&file);
++    bool ok = true;
++    for (u32 start = 0; ok && start < RTS_STATE_SLOTS * slotSize; start += slotSize)
++    {
++        UINT written = 0;
++        if (start >= size)
++        {
++            ok = f_lseek(&file, start) == FR_OK && f_tell(&file) == start &&
++                f_write(&file, empty, sizeof(empty), &written) == FR_OK && written == sizeof(empty);
++        }
++    }
++    return f_close(&file) == FR_OK && ok;
++}
++
+ /// @brief Creates the state file of the game, or extends it to its size, and stores its sector runs in the resident
+ ///        part, which saves and loads the states while the game runs. If the file cannot be prepared, the save states
+ ///        are off (no runs) and the cheat menu works as usual.
+@@ -192,6 +226,8 @@ static inline void saveStates_prepareFile(cheat_menu_resident_t* resident, const
+     FRESULT made = f_mkdir(RTS_STATE_DIRECTORY);
+     if (made != FR_OK && made != FR_EXIST)
+         return;
++    if (!saveStates_clearNewSlots(path))
++        return;
+     saveStates_prepareRuns(path, RTS_STATE_SLOTS * RTS_STATE_SECTORS * RTS_SECTOR_SIZE, true,
+         resident->saveStates.stateRuns, RTS_STATE_MAX_FILE_RUNS, &resident->saveStates.stateRunCount);
+ }
 diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
 index 13ed57e..8d5c34b 100644
 --- a/source/savestates/resident/saveState.c

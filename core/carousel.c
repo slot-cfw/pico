@@ -161,8 +161,6 @@ bool *settings_switch(settings_t *settings, int row)
 {
     switch (row)
     {
-    case ROW_EJECT_NDS:
-        return &settings->save_on_eject[SYSTEM_NDS];
     case ROW_EJECT_GBC:
         return &settings->save_on_eject[SYSTEM_GBC];
     case ROW_EJECT_GB:

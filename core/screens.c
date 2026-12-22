@@ -14,7 +14,6 @@
 #define MESSAGE_Y 52
 
 static const char *const row_names[ROW_COUNT] = {
-    [ROW_EJECT_NDS] = "SAVE ON EJECT DS",
     [ROW_EJECT_GBC] = "SAVE ON EJECT GBC",
     [ROW_EJECT_GB] = "SAVE ON EJECT GB",
     [ROW_PICO_LAUNCHER] = "OPEN PICO LAUNCHER",

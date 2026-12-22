@@ -129,7 +129,7 @@ int main(int argc, char **argv)
         carousel.slide = 0;
     }
     settings_t settings = { 0 };
-    draw_settings(&bottom, &theme, &settings, ROW_EJECT_NDS);
+    draw_settings(&bottom, &theme, &settings, ROW_EJECT_GBC);
     save("settings");
     draw_settings(&bottom, &theme, &settings, ROW_PICO_LAUNCHER);
     save("settings-open");
