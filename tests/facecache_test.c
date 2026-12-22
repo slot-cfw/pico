@@ -44,11 +44,12 @@ static void loads_the_middle_cart_first(void)
 {
     const char *root = temp_root();
     set_up(root, 5);
-    for (int i = 0; i < 3; i++)
+    int order[] = { 0, 1, 4, 2, 3 };
+    for (int i = 0; i < 5; i++)
     {
-        CHECK(is_plain(i));
+        CHECK(is_plain(order[i]));
         CHECK(face_cache_load_next(&cache, &carousel));
-        CHECK(!is_plain(i));
+        CHECK(!is_plain(order[i]));
     }
     CHECK(!face_cache_load_next(&cache, &carousel));
     face_cache_clear(&cache);
@@ -66,9 +67,9 @@ static void a_long_scroll_keeps_what_is_on_screen(void)
             ;
         for (int offset = -2; offset <= 2; offset++)
             if (carousel_game(&carousel, offset))
-                CHECK(!is_plain(i + offset));
+                CHECK(!is_plain((i + offset + 40) % 40));
     }
-    CHECK(is_plain(0));
+    CHECK(is_plain(20));
     face_cache_clear(&cache);
     remove_tree(root);
 }

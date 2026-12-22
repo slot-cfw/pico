@@ -34,11 +34,18 @@ void carousel_init(carousel_t *carousel, const library_t *library, const char *l
     }
 }
 
+static int wrapped(const carousel_t *carousel, int offset)
+{
+    int size = carousel->library->size[carousel->system];
+    return ((carousel->at[carousel->system] + offset) % size + size) % size;
+}
+
 const game_t *carousel_game(const carousel_t *carousel, int offset)
 {
-    int at = carousel->at[carousel->system] + offset;
-    if (at < 0 || at >= carousel->library->size[carousel->system])
+    int size = carousel->library->size[carousel->system];
+    if (size == 0 || (size == 1 && offset != 0))
         return NULL;
+    int at = wrapped(carousel, offset);
     return &carousel->library->games[carousel->library->first[carousel->system] + at];
 }
 
@@ -46,7 +53,7 @@ static void move(carousel_t *carousel, int step)
 {
     if (!carousel_game(carousel, step))
         return;
-    carousel->at[carousel->system] += step;
+    carousel->at[carousel->system] = wrapped(carousel, step);
     int from = carousel->slide + step * CART_UNIT;
     if (from > SLIDE_LIMIT)
         from = SLIDE_LIMIT;

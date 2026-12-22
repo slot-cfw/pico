@@ -46,16 +46,26 @@ static void opens_on_the_last_game(void)
     CHECK(selected() == 0);
 }
 
-static void stops_at_both_ends(void)
+static void loops_at_both_ends(void)
 {
-    set_library(0, 3, 0, 1);
+    set_library(1, 3, 0, 1);
+    press((input_t){ .r = true });
     press((input_t){ .left = true });
-    CHECK(selected() == 0 && carousel.slide == 0);
+    CHECK(selected() == 3);
+    press((input_t){ .right = true });
+    CHECK(selected() == 1);
     for (int i = 0; i < 5; i++)
         press((input_t){ .repeat_right = true });
-    CHECK(selected() == 2);
-    press((input_t){ .left = true });
-    CHECK(selected() == 1);
+    CHECK(selected() == 3);
+    CHECK(carousel_game(&carousel, 1) == &games[1] && carousel_game(&carousel, -2) == &games[1]);
+}
+
+static void two_games_flank_each_other(void)
+{
+    set_library(0, 2, 0, 0);
+    CHECK(carousel_game(&carousel, -1) == &games[1] && carousel_game(&carousel, 1) == &games[1]);
+    CHECK(carousel_game(&carousel, -2) == &games[0]);
+    draw_both();
 }
 
 static void l_and_r_skip_empty_systems(void)
@@ -97,7 +107,8 @@ static void one_game_has_no_neighbors(void)
     set_library(0, 1, 0, 0);
     CHECK(!carousel_game(&carousel, -1) && !carousel_game(&carousel, 1));
     CHECK(touch(10, 100) == ACTION_NONE && touch(245, 100) == ACTION_NONE);
-    CHECK(selected() == 0);
+    press((input_t){ .right = true });
+    CHECK(selected() == 0 && carousel.slide == 0);
     draw_both();
 }
 
@@ -274,7 +285,8 @@ int main(void)
 {
     theme = skin_open();
     opens_on_the_last_game();
-    stops_at_both_ends();
+    loops_at_both_ends();
+    two_games_flank_each_other();
     l_and_r_skip_empty_systems();
     each_system_remembers_its_cart();
     no_games_is_safe();
