@@ -4,6 +4,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 launcher=${LAUNCHER:-$here/launcher/launcher.nds}
 programs=${PROGRAMS:-$here/spike/launch-test/sdcard/_slot}
 marker=ds-carousel-launcher
+files='GBARunner3.nds gameyob.nds menu/picoLoader9.bin menu/picoLoader7.bin menu/screens/screens.bin'
 
 stop() { echo "install: $1" >&2; exit 1; }
 is_ours() { LC_ALL=C grep -aq "$marker" "$1"; }
@@ -38,12 +39,12 @@ is_ours "$launcher" || stop "$launcher is not the launcher"
 if ! is_ours "$boot" && [ -e "$original" ] && ! cmp -s "$boot" "$original"; then
     stop "_picoboot.nds is not ours and pico-launcher.nds already exists"
 fi
-for file in GBARunner3.nds gameyob.nds menu/picoLoader9.bin menu/picoLoader7.bin; do
+for file in $files; do
     [ -f "$programs/$file" ] || stop "$programs/$file is missing"
 done
 
-mkdir -p "$card/_slot/menu"
-for file in GBARunner3.nds gameyob.nds menu/picoLoader9.bin menu/picoLoader7.bin; do
+mkdir -p "$card/_slot/menu/screens"
+for file in $files; do
     put "$programs/$file" "$card/_slot/$file"
 done
 is_ours "$boot" || put "$boot" "$original"

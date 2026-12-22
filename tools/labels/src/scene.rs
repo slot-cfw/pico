@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use slot_ui::{ds_slot_back, ds_slot_front, slot_back, slot_front, SLOT_WALLPAPER_PNG};
@@ -101,6 +102,39 @@ pub fn assets() -> Vec<(&'static str, Vec<u8>)> {
             [0, 1, 2].map(|c| f32::from(ground.rgba[at + c]))
         };
         out.push((names[1], image(&front, front.pack(0.5, behind))));
+    }
+    out
+}
+
+pub fn wood() -> Vec<u8> {
+    const TOP: u32 = 84;
+    const ROWS: u32 = 64;
+    let shades: Vec<[i32; 3]> = (0..ROWS * SCREEN_W)
+        .map(|i| {
+            table_at(i % SCREEN_W, TOP + i / SCREEN_W)
+                .map(|c| (c * 31.0 / 255.0).round() as i32 * 9 / 32)
+        })
+        .collect();
+    let mut counts = BTreeMap::new();
+    for shade in &shades {
+        *counts.entry(*shade).or_insert(0u32) += 1;
+    }
+    let mut palette: Vec<_> = counts.into_iter().collect();
+    palette.sort_by_key(|(shade, count)| (std::cmp::Reverse(*count), *shade));
+    palette.truncate(16);
+    let nearest = |shade: &[i32; 3]| {
+        let far = |other: &[i32; 3]| (0..3).map(|c| (shade[c] - other[c]).pow(2)).sum::<i32>();
+        (0..palette.len())
+            .min_by_key(|i| far(&palette[*i].0))
+            .unwrap_or(0) as u8
+    };
+    let mut out = Vec::new();
+    for i in 0..16 {
+        let [r, g, b] = palette.get(i).map_or([0; 3], |(shade, _)| *shade);
+        out.extend(((r | g << 5 | b << 10) as u16).to_le_bytes());
+    }
+    for pair in shades.chunks(2) {
+        out.push(nearest(&pair[0]) | nearest(&pair[1]) << 4);
     }
     out
 }

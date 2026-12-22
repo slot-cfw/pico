@@ -14,8 +14,9 @@ fn main() -> ExitCode {
         ["card", root] => card(Path::new(root), false),
         ["card", root, "--all"] => card(Path::new(root), true),
         ["assets", dir] => labels::write_assets(Path::new(dir)).map(|()| true),
+        ["menu", dir] => labels::write_menu(Path::new(dir)).map(|()| true),
         _ => {
-            eprintln!("usage: labels card CARD [--all]\n       labels assets FOLDER");
+            eprintln!("usage: labels card CARD [--all]\n       labels assets FOLDER\n       labels menu FOLDER");
             return ExitCode::from(2);
         }
     };

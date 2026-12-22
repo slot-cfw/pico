@@ -1,18 +1,29 @@
+use std::collections::BTreeSet;
+
 use fontdue::{Font, FontSettings};
 
 const OPEN_SANS: &[u8] = include_bytes!("../../../../slot/crates/slot-ui/assets/label.ttf");
 
 pub fn font(px: f32) -> Vec<u8> {
+    let codes = (0x20..0x7f)
+        .chain(0xa0..=0x24f)
+        .chain(0x370..=0x4ff)
+        .chain([0x2019, 0x2026, 0x25a1]);
+    font_of(px, codes)
+}
+
+pub fn font_with(px: f32, letters: &str) -> Vec<u8> {
+    let codes: BTreeSet<u32> = letters.chars().map(u32::from).collect();
+    font_of(px, codes.into_iter())
+}
+
+fn font_of(px: f32, codes: impl Iterator<Item = u32>) -> Vec<u8> {
     let font = Font::from_bytes(OPEN_SANS, FontSettings::default()).expect("label.ttf is a font");
     let line = font
         .horizontal_line_metrics(px)
         .expect("label.ttf has line metrics");
     let baseline = line.ascent.round() as i32;
     let height = baseline + (-line.descent).ceil() as i32;
-    let codes = (0x20..0x7f)
-        .chain(0xa0..=0x24f)
-        .chain(0x370..=0x4ff)
-        .chain([0x2019, 0x2026, 0x25a1]);
     let mut records = Vec::new();
     let mut coverage: Vec<u8> = Vec::new();
     let mut count = 0u16;
