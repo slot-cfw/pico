@@ -1,0 +1,12 @@
+build/
+target/
+*.nds
+*.sav
+*.gba
+*.gb
+*.gbc
+spike/launch-test/sdcard/
+spike/launch-test/card-backup/
+.superpowers/
+.DS_Store
+._*

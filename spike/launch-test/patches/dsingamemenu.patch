@@ -1,0 +1,190 @@
+diff --git a/source/arm7/source/main.cpp b/source/arm7/source/main.cpp
+index cfd18f4..dbada25 100644
+--- a/source/arm7/source/main.cpp
++++ b/source/arm7/source/main.cpp
+@@ -2,7 +2,7 @@
+ //
+ // The launcher boots the parasite as if it were Pico Loader. The arm7 part copies what the launcher passed (the load
+ // parameters, the DLDI driver and the cheats) to the mailbox, mounts the sd card with the DLDI driver and loads the
+-// real Pico Loader from /_pico/loader/. Then it prepares the in-game cheat menu of the game:
++// real Pico Loader. Then it prepares the in-game cheat menu of the game:
+ //   1. It checks that the arm9 binary of the game contains the SDK function that the menu hooks (OS_IrqHandler).
+ //   2. It indexes the cheats of the game in usrcheat.dat (CheatDatabase).
+ //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file.
+diff --git a/source/arm9/source/main.cpp b/source/arm9/source/main.cpp
+index e242654..a243580 100644
+--- a/source/arm9/source/main.cpp
++++ b/source/arm9/source/main.cpp
+@@ -91,6 +91,13 @@ extern "C" void loaderMain()
+             (const pload_cheats_t*)box->launcherCheats;
+     }
+ 
++    auto enhanced = (vu32*)((u8*)realHeader + 0x480);
++    if (box->realLoader7Size > 0x48C && enhanced[0] == 0x31454C50 && ((u32)realHeader->entryPoint & 0x3FFFF) >= 0x48C)
++    {
++        enhanced[1] = 1;
++        *(vu16*)&enhanced[2] = CHEAT_MENU_KEY_L | CHEAT_MENU_KEY_R | CHEAT_MENU_KEY_SELECT;
++    }
++
+     if (!box->passThrough)
+     {
+         box->step = PARASITE_STEP_DONE;
+diff --git a/source/arm9/source/statusScreen.cpp b/source/arm9/source/statusScreen.cpp
+index 4e4c5d6..7ddb795 100644
+--- a/source/arm9/source/statusScreen.cpp
++++ b/source/arm9/source/statusScreen.cpp
+@@ -343,13 +343,13 @@ static const char* getErrorText(u32 error)
+     {
+         case PARASITE_ERROR_NO_DLDI:            return "No DLDI driver from the launcher";
+         case PARASITE_ERROR_SD_CARD:            return "Can't read the SD card";
+-        case PARASITE_ERROR_REAL_LOADER:        return "Pico Loader not found in /_pico/loader/";
+-        case PARASITE_ERROR_TRANSPARENT:        return "Turned off by /_pico/parasite-transparent";
++        case PARASITE_ERROR_REAL_LOADER:        return "Pico Loader not found in /_pico/";
++        case PARASITE_ERROR_TRANSPARENT:        return "Turned off by /_slot/menu/off";
+         case PARASITE_ERROR_GAME_UNSUPPORTED:   return "Game not supported by the menu";
+         case PARASITE_ERROR_NO_USRCHEAT:        return "/_pico/usrcheat.dat not found";
+         case PARASITE_ERROR_GAME_NOT_FOUND:     return "Game not found in usrcheat.dat";
+         case PARASITE_ERROR_OUT_OF_MEMORY:      return "Too many cheats for the menu";
+-        case PARASITE_ERROR_MENU_FILE:          return "Can't write /_pico/cheatmenu.bin";
++        case PARASITE_ERROR_MENU_FILE:          return "Can't write /_slot/menu/menu.bin";
+         case PARASITE_ERROR_LOADER_UNSUPPORTED: return "This Pico Loader version is not supported by the menu";
+         default:                                return "";
+     }
+diff --git a/source/common/CheatMenuDefinitions.h b/source/common/CheatMenuDefinitions.h
+index c5849ae..3fcdbda 100644
+--- a/source/common/CheatMenuDefinitions.h
++++ b/source/common/CheatMenuDefinitions.h
+@@ -24,7 +24,7 @@
+ //   - the same number of sectors again, where the resident part saves the game's code while the menu is open.
+ 
+ /// @brief Path of the cheat menu file on the sd card.
+-#define CHEAT_MENU_FILE_PATH            "/_pico/cheatmenu.bin"
++#define CHEAT_MENU_FILE_PATH            "/_slot/menu/menu.bin"
+ 
+ /// @brief Maximum number of sector runs that describe the location of the game's block in usrcheat.dat.
+ #define CHEAT_MENU_MAX_SECTOR_RUNS      32
+diff --git a/source/common/ParasiteDefinitions.h b/source/common/ParasiteDefinitions.h
+index e9002f2..7a0ef91 100644
+--- a/source/common/ParasiteDefinitions.h
++++ b/source/common/ParasiteDefinitions.h
+@@ -2,21 +2,20 @@
+ 
+ // Shared definitions of the Pico Cheat Parasite: its arm7 part, its arm9 part and the installer.
+ //
+-// The parasite takes the place of Pico Loader (picoLoader7.bin and picoLoader9.bin in /_pico/), so the launcher boots
+-// it as if it were Pico Loader. The parasite loads the real Pico Loader from /_pico/loader/ and boots it with the
++// The launcher boots the parasite as if it were Pico Loader. The parasite loads the real Pico Loader and boots it with the
+ // parameters of the launcher. On the way, it prepares the in-game cheat menu of the game and adds it to the cheat
+ // list that Pico Loader receives (see CheatMenuDefinitions.h).
+ 
+ #include "CheatMenuDefinitions.h"
+ #include "cheatMenuHotkey.h"
+ 
+-#define PARASITE_REAL_LOADER9_PATH      "/_pico/loader/picoLoader9.bin"
+-#define PARASITE_REAL_LOADER7_PATH      "/_pico/loader/picoLoader7.bin"
++#define PARASITE_REAL_LOADER9_PATH      "/_pico/picoLoader9.bin"
++#define PARASITE_REAL_LOADER7_PATH      "/_pico/picoLoader7.bin"
+ #define PARASITE_USRCHEAT_PATH          "/_pico/usrcheat.dat"
+ 
+ /// @brief The combination that opens the cheat menu, for all games: a little-endian u32 with KEYINPUT bits
+ ///        (\see cheatMenuHotkey.h).
+-#define PARASITE_HOTKEY_PATH            "/_pico/cheatmenu-hotkey.bin"
++#define PARASITE_HOTKEY_PATH            "/_slot/menu/hotkey.bin"
+ 
+ /// @brief Values of parasite_mailbox_t::hotkeyStatus. The hotkey editor of the arm9 part requests a save while the arm7
+ ///        part waits for \see PARASITE_SYNC_ARM9_DECIDED. The arm7 part reports the result after it has updated the
+@@ -27,7 +26,7 @@
+ #define PARASITE_HOTKEY_FAILED          3
+ 
+ /// @brief While this file exists, the parasite boots the real Pico Loader without the cheat menu.
+-#define PARASITE_TRANSPARENT_FLAG_PATH  "/_pico/parasite-transparent"
++#define PARASITE_TRANSPARENT_FLAG_PATH  "/_slot/menu/off"
+ 
+ /// @brief Name of the boot file of the DSpico (usually Pico Launcher). Pico Loader boots it, for example, when an
+ ///        application returns to the launcher; the parasite then starts the real Pico Loader right away, without the
+diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
+index 39acd8d..efb546e 100644
+--- a/source/savestates/common/SaveStates.h
++++ b/source/savestates/common/SaveStates.h
+@@ -18,8 +18,8 @@
+ 
+ #include <nds/ndstypes.h>
+ 
+-/// @brief Folder and extension of the state files: "/_pico/states/<rom file name without .nds>.rts".
+-#define RTS_STATE_DIRECTORY             "/_pico/states"
++/// @brief Folder and extension of the state files.
++#define RTS_STATE_DIRECTORY             "/_slot/states"
+ #define RTS_STATE_EXTENSION             ".rts"
+ /// @brief Number of slots in the state file of a game.
+ #define RTS_STATE_SLOTS                 4
+@@ -200,7 +200,7 @@ typedef struct
+ #define RTS_PAUSED_CHEATS               1
+ 
+ /// @brief The file where the menu keeps the VRAM bank that it borrows to draw on (see savestates/menu/canvas.c).
+-#define RTS_MENU_DIRECTORY              "/_pico/ingamemenu"
++#define RTS_MENU_DIRECTORY              "/_slot/menu/screens"
+ #define RTS_MENU_SWAP_PATH              RTS_MENU_DIRECTORY "/vram.bin"
+ #define RTS_MENU_SWAP_SIZE              0x20000 // VRAM bank C
+ 
+diff --git a/source/savestates/menu/statesPage.c b/source/savestates/menu/statesPage.c
+index 0e65c2a..6562f26 100644
+--- a/source/savestates/menu/statesPage.c
++++ b/source/savestates/menu/statesPage.c
+@@ -16,7 +16,7 @@
+ #include "../common/stateFile.h"
+ #include "canvas.c"
+ 
+-#define REG_SCFG_ROM            (*(vu16*)0x04004000)
++#define REG_SCFG_EXT            (*(vu32*)0x04004008)
+ // The game code in the copy of the cartridge header that the SDK keeps in main memory in DS mode.
+ #define ROM_HEADER_GAME_CODE    (*(vu32*)0x023FFE0C)
+ 
+@@ -97,7 +97,7 @@ static bool readStateSector(u32 sector)
+ static void readSlots(void)
+ {
+     sNewestSlot = RTS_STATE_SLOTS;
+-    sStatesAvailable = sResident->saveStates.stateRunCount != 0 && (REG_SCFG_ROM & 3) != 1;
++    sStatesAvailable = sResident->saveStates.stateRunCount != 0 && ((REG_SCFG_EXT >> 14) & 3) < 2;
+     if (!sStatesAvailable)
+         return;
+     u32 newest = 0;
+diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
+index 13ed57e..39e1f52 100644
+--- a/source/savestates/resident/saveState.c
++++ b/source/savestates/resident/saveState.c
+@@ -38,7 +38,7 @@
+ #define REG_IE                  (*(vu32*)0x04000210)
+ #define REG_IF                  (*(vu32*)0x04000214)
+ #define REG_WRAMCNT             (*(vu8*)0x04000247)
+-#define REG_SCFG_ROM            (*(vu16*)0x04004000)
++#define REG_SCFG_EXT            (*(vu32*)0x04004008)
+ #define REG_POWCNT1             (*(vu16*)0x04000304)
+ #define REG_GXSTAT              (*(vu32*)0x04000600)
+ #define REG_DISPCAPCNT          (*(vu32*)0x04000064)
+@@ -468,11 +468,10 @@ static void fillHeader(rts_state_header_t* header)
+     header->excludedEnd = (u32)resident->list + resident->list->length;
+ }
+ 
+-/// @brief Whether the game runs in DSi mode, where main memory is 16 MB: the save states only work in DS mode. Like the
+-///        status screen: SCFG_ROM reads 1 in DSi mode, and 0 in DS mode, where the SCFG registers are off.
++/// @brief Whether the game runs in DSi mode, where main memory is 16 MB: the save states only work in DS mode.
+ static bool isDsiMode(void)
+ {
+-    return (REG_SCFG_ROM & 3) == 1;
++    return ((REG_SCFG_EXT >> 14) & 3) >= 2;
+ }
+ 
+ static vu8* vramCntRegister(u32 bank)
+@@ -1144,10 +1143,8 @@ static void runLoad(void)
+ 
+ bool saveStates_tick(u32 keys, u32 previousKeys)
+ {
+-    if ((keys & RTS_SAVE_HOTKEY) == RTS_SAVE_HOTKEY && (previousKeys & RTS_SAVE_HOTKEY) != RTS_SAVE_HOTKEY)
+-        sSaveFrames = RTS_RETRY_FRAMES;
+-    if ((keys & RTS_LOAD_HOTKEY) == RTS_LOAD_HOTKEY && (previousKeys & RTS_LOAD_HOTKEY) != RTS_LOAD_HOTKEY)
+-        sLoadFrames = RTS_RETRY_FRAMES;
++    (void)keys;
++    (void)previousKeys;
+     if (sSaveFrames == 0 && sLoadFrames == 0)
+         return false;
+ 

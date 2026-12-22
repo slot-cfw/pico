@@ -1,0 +1,507 @@
+diff --git a/code/core/arm7/source/IpcServices/SystemIpcService.cpp b/code/core/arm7/source/IpcServices/SystemIpcService.cpp
+--- a/code/core/arm7/source/IpcServices/SystemIpcService.cpp
++++ b/code/core/arm7/source/IpcServices/SystemIpcService.cpp
+@@ -20,0 +21,5 @@
++        case SYSTEM_IPC_CMD_ENTER_LOADER:
++        {
++            _loaderRequested = true;
++            break;
++        }
+diff --git a/code/core/arm7/source/IpcServices/SystemIpcService.h b/code/core/arm7/source/IpcServices/SystemIpcService.h
+--- a/code/core/arm7/source/IpcServices/SystemIpcService.h
++++ b/code/core/arm7/source/IpcServices/SystemIpcService.h
+@@ -8,0 +9,1 @@
++    volatile bool _loaderRequested = false;
+@@ -14,0 +16,1 @@
++    bool IsLoaderRequested() const { return _loaderRequested; }
+diff --git a/code/core/arm7/source/main.cpp b/code/core/arm7/source/main.cpp
+--- a/code/core/arm7/source/main.cpp
++++ b/code/core/arm7/source/main.cpp
+@@ -22,0 +23,2 @@
++#include "dldi.h"
++#include "picoLoader7.h"
+@@ -173,0 +176,27 @@
++static void enterLoader()
++{
++    snd_setMasterVolume(0);
++    snd_setMasterEnable(false);
++    rtos_disableIrqs();
++    REG_IME = 0;
++    for (u32 i = 0; i < 16; i++)
++    {
++        REG_SOUNDxCNT(i) = 0;
++    }
++    for (u32 i = 0; i < 4; i++)
++    {
++        *(vu32*)(0x040000B8 + i * 12) = 0;
++        *(vu32*)(0x04000100 + i * 4) = 0;
++    }
++
++    pmic_setTopBacklightEnable(true);
++    pmic_setBottomBacklightEnable(true);
++
++    while ((*(vu8*)0x04000240 & 3) != 3);
++
++    auto header = (pload_header7_t*)0x06000000;
++    header->dldiDriver = _dldi_start;
++    ((void (*)(void))header->entryPoint)();
++    while (true);
++}
++
+@@ -175,0 +205,5 @@
++    if (sSystemIpcService.IsLoaderRequested())
++    {
++        enterLoader();
++    }
++
+diff --git a/code/core/arm9/source/Emulator/VBlankIrq.s b/code/core/arm9/source/Emulator/VBlankIrq.s
+--- a/code/core/arm9/source/Emulator/VBlankIrq.s
++++ b/code/core/arm9/source/Emulator/VBlankIrq.s
+@@ -5,0 +6,4 @@
++#define LAUNCHER_EXIT_KEYS          0x304
++#define LAUNCHER_EXIT_HOLD_FRAMES   30
++#define LAUNCHER_EXIT_STACK         0x0203FF00
++
+@@ -6,0 +11,20 @@
++#ifndef GBAR3_TEST
++    mov r13, #0x04000000
++    ldr lr, [r13, #0x130]
++    ldr r13,= LAUNCHER_EXIT_KEYS
++    tst lr, r13
++    ldr lr, launcherExitFrames
++    movne lr, #0
++    addeq lr, lr, #1
++    str lr, launcherExitFrames
++    cmp lr, #LAUNCHER_EXIT_HOLD_FRAMES
++    blo launcherExitNotRequested
++    ldr lr,= nestedIrqLevel
++    ldr lr, [lr]
++    cmp lr, #0
++    ldreq sp,= LAUNCHER_EXIT_STACK
++    ldreq pc,= launcher_exit
++launcherExitNotRequested:
++    mov r13, #0x04000000
++    tst r4, #1
++#endif
+@@ -55,0 +80,3 @@
++launcherExitFrames:
++    .word 0
++
+diff --git a/code/core/arm9/source/LauncherExit.cpp b/code/core/arm9/source/LauncherExit.cpp
+new file mode 100644
+--- /dev/null
++++ b/code/core/arm9/source/LauncherExit.cpp
+@@ -0,0 +1,88 @@
++#include "common.h"
++#include <libtwl/ipc/ipcFifo.h>
++#include <libtwl/ipc/ipcFifoSystem.h>
++#include <libtwl/mem/memNtrWram.h>
++#include <libtwl/mem/memVram.h>
++#include <string.h>
++#include "Fat/FsIpc.h"
++#include "Fat/ff.h"
++#include "IpcChannels.h"
++#include "LauncherExit.h"
++#include "Save/Save.h"
++#include "SystemIpcCommand.h"
++#include "cp15.h"
++#include "picoLoader7.h"
++
++#define LOADER9_PATH        "/_pico/picoLoader9.bin"
++#define LOADER7_PATH        "/_pico/picoLoader7.bin"
++#define DEFAULT_LAUNCHER    "/_picoboot.nds"
++#define LOADER9_BUFFER      ((u32*)0x02000000)
++#define LOADER7_BUFFER      ((u32*)0x02018000)
++#define LOADER_MAX_SIZE     0x18000
++
++[[gnu::section(".ewram.bss")]]
++static char sLauncherPath[256];
++
++extern "C" void launcher_enterLoader(const u32* loader9, u32 size9, const u32* loader7, u32 size7);
++
++void launcher_setPath(const char* path)
++{
++    memset(sLauncherPath, 0, sizeof(sLauncherPath));
++    strncpy(sLauncherPath, path && path[0] ? path : DEFAULT_LAUNCHER, sizeof(sLauncherPath) - 1);
++}
++
++static u32 readLoader(const char* path, u32* buffer)
++{
++    FIL file;
++    memset(&file, 0, sizeof(file));
++    memset(buffer, 0, LOADER_MAX_SIZE);
++    UINT read = 0;
++    if (f_open(&file, path, FA_OPEN_EXISTING | FA_READ) != FR_OK || f_size(&file) > LOADER_MAX_SIZE
++        || f_read(&file, buffer, f_size(&file), &read) != FR_OK || read != f_size(&file))
++    {
++        return 0;
++    }
++    return read;
++}
++
++extern "C" void launcher_exit(void)
++{
++    *(vu32*)0x04000208 = 0;
++    for (u32 i = 0; i < 4; i++)
++    {
++        *(vu32*)(0x040000B8 + i * 12) = 0;
++    }
++
++    fs_waitForCompletionOfCurrentTransaction(false);
++    sav_finishBeforeExit();
++
++    *(vu16*)0x0400006C = 0x8010;
++    *(vu16*)0x0400106C = 0x8010;
++
++    u32 size9 = readLoader(LOADER9_PATH, LOADER9_BUFFER);
++    u32 size7 = readLoader(LOADER7_PATH, LOADER7_BUFFER);
++    if (size9 == 0 || size7 == 0)
++    {
++        *(vu16*)0x05000000 = 0x001F;
++        *(vu16*)0x0400006C = 0;
++        while (true);
++    }
++
++    auto header = (pload_header7_t*)LOADER7_BUFFER;
++    header->bootDrive = PLOAD_BOOT_DRIVE_DLDI;
++    memset(&header->loadParams, 0, sizeof(header->loadParams));
++    memcpy(header->loadParams.romPath, sLauncherPath, sizeof(sLauncherPath));
++    if (header->apiVersion >= 2)
++    {
++        memcpy(header->v2.launcherPath, sLauncherPath, sizeof(sLauncherPath));
++    }
++    if (header->apiVersion >= 3)
++    {
++        header->v3.cheats = nullptr;
++    }
++
++    ipc_sendWordDirect((SYSTEM_IPC_CMD_ENTER_LOADER << IPC_FIFO_MSG_CHANNEL_BITS) | IPC_CHANNEL_SYSTEM);
++
++    mem_setNtrWramMapping(MEM_NTR_WRAM_ARM7, MEM_NTR_WRAM_ARM7);
++    launcher_enterLoader(LOADER9_BUFFER, size9, LOADER7_BUFFER, size7);
++}
+diff --git a/code/core/arm9/source/LauncherExit.h b/code/core/arm9/source/LauncherExit.h
+new file mode 100644
+--- /dev/null
++++ b/code/core/arm9/source/LauncherExit.h
+@@ -0,0 +1,4 @@
++#pragma once
++
++void launcher_setPath(const char* path);
++extern "C" void launcher_exit(void);
+diff --git a/code/core/arm9/source/LauncherExitAsm.s b/code/core/arm9/source/LauncherExitAsm.s
+new file mode 100644
+--- /dev/null
++++ b/code/core/arm9/source/LauncherExitAsm.s
+@@ -0,0 +1,58 @@
++.section ".itcm", "ax"
++.altmacro
++
++#include "AsmMacros.inc"
++
++arm_func launcher_enterLoader
++    mov r12, #0x04000000
++    mov r4, #0
++    str r4, [r12]
++    add r5, r12, #0x1000
++    str r4, [r5]
++    add r12, r12, #0x240
++    mov r4, #0x80
++    strb r4, [r12, #0]
++    strb r4, [r12, #1]
++    strb r4, [r12, #2]
++    strb r4, [r12, #3]
++
++    ldr r4,= 0x06800000
++    add r1, r1, #3
++1:
++    ldr r5, [r0], #4
++    str r5, [r4], #4
++    subs r1, r1, #4
++    bgt 1b
++
++    ldr r4,= 0x06840000
++    add r3, r3, #3
++2:
++    ldr r5, [r2], #4
++    str r5, [r4], #4
++    subs r3, r3, #4
++    bgt 2b
++
++    mov r5, #0
++3:
++    mov r6, #0
++4:
++    orr r7, r5, r6
++    mcr p15, 0, r7, c7, c14, 2
++    add r6, r6, #0x20
++    cmp r6, #0x400
++    bne 4b
++    adds r5, r5, #0x40000000
++    bne 3b
++    mcr p15, 0, r5, c7, c10, 4
++    mcr p15, 0, r5, c7, c5, 0
++
++    mov r4, #0x82
++    strb r4, [r12, #2]
++    mov r4, #0x8A
++    strb r4, [r12, #3]
++
++    msr cpsr_c, #0xDF
++    ldr pc,= 0x06800000
++
++.pool
++.end
+diff --git a/code/core/arm9/source/Save/Save.cpp b/code/core/arm9/source/Save/Save.cpp
+--- a/code/core/arm9/source/Save/Save.cpp
++++ b/code/core/arm9/source/Save/Save.cpp
+@@ -7,0 +8,1 @@
++#include "cp15.h"
+@@ -198,0 +200,16 @@
++
++extern "C" void sav_finishBeforeExit(void)
++{
++    if (!gSaveFile.obj.fs)
++        return;
++
++    if (gGbaSaveShared.saveDataSize != 0)
++    {
++        dc_invalidateRange(&gGbaSaveShared, sizeof(gGbaSaveShared));
++        if (gGbaSaveShared.saveState != GBA_SAVE_STATE_CLEAN)
++        {
++            sav_writeSaveToFile();
++        }
++    }
++    f_sync(&gSaveFile);
++}
+diff --git a/code/core/arm9/source/Save/Save.h b/code/core/arm9/source/Save/Save.h
+--- a/code/core/arm9/source/Save/Save.h
++++ b/code/core/arm9/source/Save/Save.h
+@@ -26,0 +27,1 @@
++void sav_finishBeforeExit(void);
+diff --git a/code/core/arm9/source/VirtualMachine/VMNestedIrq.s b/code/core/arm9/source/VirtualMachine/VMNestedIrq.s
+--- a/code/core/arm9/source/VirtualMachine/VMNestedIrq.s
++++ b/code/core/arm9/source/VirtualMachine/VMNestedIrq.s
+@@ -13,0 +14,1 @@
++.global nestedIrqLevel
+diff --git a/code/core/arm9/source/main.cpp b/code/core/arm9/source/main.cpp
+--- a/code/core/arm9/source/main.cpp
++++ b/code/core/arm9/source/main.cpp
+@@ -47,0 +48,1 @@
++#include "LauncherExit.h"
+@@ -484,0 +486,1 @@
++    launcher_setPath(argc > 2 ? argv[2] : nullptr);
+diff --git a/code/core/common/SystemIpcCommand.h b/code/core/common/SystemIpcCommand.h
+--- a/code/core/common/SystemIpcCommand.h
++++ b/code/core/common/SystemIpcCommand.h
+@@ -6,1 +6,2 @@
+-
++    SYSTEM_IPC_CMD_SET_BOTTOM_BACKLIGHT,
++    SYSTEM_IPC_CMD_ENTER_LOADER
+diff --git a/code/core/common/picoLoader7.h b/code/core/common/picoLoader7.h
+new file mode 100644
+--- /dev/null
++++ b/code/core/common/picoLoader7.h
+@@ -0,0 +1,202 @@
++#pragma once
++
++/// @brief The Pico Loader API version supported by this header file.
++#define PICO_LOADER_API_VERSION     4
++
++/// @brief Enum to specify the drive to boot from.
++typedef enum
++{
++    /// @brief Flashcard through DLDI.
++    PLOAD_BOOT_DRIVE_DLDI = 0,
++
++    /// @brief DSi SD card.
++    PLOAD_BOOT_DRIVE_DSI_SD = 1,
++
++    /// @brief AGB semihosting on the IS-NITRO-EMULATOR.
++    PLOAD_BOOT_DRIVE_AGB_SEMIHOSTING = 2,
++
++    /// @brief Flag to indicate that a multiboot rom needs to be loaded that is already in memory.
++    PLOAD_BOOT_DRIVE_MULTIBOOT_FLAG = 1u << 15
++} PicoLoaderBootDrive;
++
++/// @brief Enum to specify the language games see. Values match the DS/DSi firmware language numbering.
++typedef enum
++{
++    /// @brief Japanese.
++    PLOAD_GAME_LANGUAGE_JAPANESE = 0,
++
++    /// @brief English.
++    PLOAD_GAME_LANGUAGE_ENGLISH = 1,
++
++    /// @brief French.
++    PLOAD_GAME_LANGUAGE_FRENCH = 2,
++
++    /// @brief German.
++    PLOAD_GAME_LANGUAGE_GERMAN = 3,
++
++    /// @brief Italian.
++    PLOAD_GAME_LANGUAGE_ITALIAN = 4,
++
++    /// @brief Spanish.
++    PLOAD_GAME_LANGUAGE_SPANISH = 5,
++
++    /// @brief Chinese.
++    PLOAD_GAME_LANGUAGE_CHINESE = 6,
++
++    /// @brief Korean.
++    PLOAD_GAME_LANGUAGE_KOREAN = 7,
++
++    /// @brief Pick the language based on the rom region and the console language (default).
++    PLOAD_GAME_LANGUAGE_AUTO = 0xFF
++} PicoLoaderGameLanguage;
++
++/// @brief Struct containing the load params.
++typedef struct
++{
++    /// @brief The path of the rom to load.
++    char romPath[256];
++
++    /// @brief The path to the save file to use.
++    char savePath[256];
++
++    /// @brief The actual length of the argv arguments buffer.
++    u32 argumentsLength;
++
++    /// @brief Argv arguments buffer.
++    char arguments[256];
++} pload_params_t;
++
++/// @brief Struct representing the API version 2 part of the header of picoLoader7.bin.
++typedef struct
++{
++    /// @brief The path of the rom to return to when exiting an application.
++    ///        When this path is not set, no bootstub will be patched into homebrew applications.
++    char launcherPath[256];
++} pload_header7_v2_t;
++
++/// @brief Struct representing a single Action Replay cheat opcode.
++typedef struct
++{
++    /// @brief The first part of the opcode.
++    u32 a;
++
++    /// @brief The second part of the opcode.
++    u32 b;
++} pload_cheat_opcode_t;
++
++/// @brief Struct representing a single Action Replay cheat.
++typedef struct
++{
++    /// @brief Length of \see opcodes in bytes.
++    u32 length;
++
++    /// @brief The cheat opcodes.
++    pload_cheat_opcode_t opcodes[1];
++} pload_cheat_t;
++
++/// @brief Struct representing one or more cheats. Cheats are adjacent starting from the firstCheat field.
++typedef struct
++{
++    /// @brief Length of this stucture (length field + numberOfCheats field + all cheats).
++    u32 length;
++
++    /// @brief The number of cheats.
++    u32 numberOfCheats;
++
++    /// @brief The first cheat.
++    pload_cheat_t firstCheat;
++} pload_cheats_t;
++
++/// @brief Struct representing the API version 3 part of the header of picoLoader7.bin.
++typedef struct
++{
++    /// @brief Pointer to the cheats, or \c nullptr when there are no cheats.
++    const pload_cheats_t* cheats;
++} pload_header7_v3_t;
++
++/// @brief Struct representing the API version 4 part of the header of picoLoader7.bin.
++typedef struct
++{
++    /// @brief Reserved, do not use.
++    u16 reserved;
++
++    /// @brief The language games see, see \see PicoLoaderGameLanguage. Defaults to \see PLOAD_GAME_LANGUAGE_AUTO.
++    ///        A forced language is only used when the rom region supports it; otherwise the automatic choice is used.
++    ///        Any value above \see PLOAD_GAME_LANGUAGE_KOREAN is treated as \see PLOAD_GAME_LANGUAGE_AUTO.
++    u16 gameLanguage;
++} pload_header7_v4_t;
++
++/// @brief Magic of the Pico Loader Enhanced part of the header ('PLE1').
++#define PLOAD_ENHANCED_MAGIC    0x31454C50
++
++/// @brief Start of the argument that hands the launcher the frames a game ran.
++#define PLOAD_PLAY_FRAMES_ARGUMENT  "playframes="
++
++/// @brief Flags of the Pico Loader Enhanced part of the header.
++typedef enum
++{
++    /// @brief Count the frames a DS game runs and hand them to the launcher
++    ///        as \see PLOAD_PLAY_FRAMES_ARGUMENT and the count after an in-game exit.
++    PLOAD_ENHANCED_FLAG_COUNT_PLAY_TIME = 1u << 0
++} PicoLoaderEnhancedFlags;
++
++/// @brief Struct representing the Pico Loader Enhanced part of the header of picoLoader7.bin.
++///        The official Pico Loader has no such part, so only write \see flags when
++///        \see magic is \see PLOAD_ENHANCED_MAGIC.
++/// @note  On a DSi or 3DS the arm7 can enter at the first byte of picoLoader7.bin and
++///        run the header as code with Z clear and C set, so every word before the
++///        entry point needs a condition that fails there: EQ for the flags and the
++///        exit combo word as built (top four bits 0) and CC for the magic.
++typedef struct
++{
++    /// @brief Always \see PLOAD_ENHANCED_MAGIC (read-only).
++    const u32 magic;
++
++    /// @brief The flags, see \see PicoLoaderEnhancedFlags.
++    u32 flags;
++
++    /// @brief The keys held for the in-game exit, bits as in REG_KEYINPUT: Select 2, Start 3,
++    ///        Right 4, Left 5, Up 6, Down 7, R 8 and L 9. At least three keys with Start or
++    ///        Select, and not Left with Right, Up with Down, or L, R, Start and Select together.
++    ///        0, or keys that break these rules, give L+R+Right+Select. Builds from before this
++    ///        field have code here, so only write it when \see entryPoint is past it.
++    u16 exitComboKeys;
++
++    /// @brief Reserved, leave at 0.
++    u16 reserved;
++} pload_header7_enhanced_t;
++
++/// @brief Struct representing the header of picoLoader7.bin.
++typedef struct
++{
++    /// @brief Pointer to the Pico Loader arm7 entry point (read-only).
++    void* const entryPoint;
++
++    /// @brief Sets the DLDI driver to use.
++    void* dldiDriver;
++
++    /// @brief Sets the boot drive. See \see PicoLoaderBootDrive.
++    u16 bootDrive;
++
++    /// @brief The supported Pico Loader API version (read-only).
++    const u16 apiVersion;
++
++    /// @brief The load params, see \see pload_params_t.
++    pload_params_t loadParams;
++
++    /// @brief The API version 2 part of the header. Only access this when \see apiVersion >= 2.
++    pload_header7_v2_t v2;
++
++    /// @brief The API version 3 part of the header. Only access this when \see apiVersion >= 3.
++    pload_header7_v3_t v3;
++
++    /// @brief The API version 4 part of the header. Only access this when \see apiVersion >= 4.
++    pload_header7_v4_t v4;
++
++    /// @brief Left free, as zeros, for the API version 5 and later parts of the official
++    ///        Pico Loader header, so the Enhanced part can stay at 0x480 when they come.
++    u32 reservedForOfficialParts[26];
++
++    /// @brief The Pico Loader Enhanced part of the header, see \see pload_header7_enhanced_t.
++    pload_header7_enhanced_t enhanced;
++} pload_header7_t;

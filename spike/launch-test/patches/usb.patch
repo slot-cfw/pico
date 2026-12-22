@@ -1,0 +1,153 @@
+diff --git a/examples/mass-storage/arm7/source/main.cpp b/examples/mass-storage/arm7/source/main.cpp
+index 7825f50..7c495cc 100644
+--- a/examples/mass-storage/arm7/source/main.cpp
++++ b/examples/mass-storage/arm7/source/main.cpp
+@@ -8,6 +8,7 @@
+ #include <libtwl/sound/sound.h>
+ #include <libtwl/ipc/ipcSync.h>
+ #include <libtwl/ipc/ipcFifoSystem.h>
++#include <libtwl/ipc/ipcFifo.h>
+ #include <libtwl/sys/sysPower.h>
+ #include <libtwl/sio/sioRtc.h>
+ #include <libtwl/sio/sio.h>
+@@ -19,6 +20,8 @@
+ #include "ExitMode.h"
+ #include "Arm7State.h"
+ #include "tusb.h"
++#include "device/dcd.h"
++#include "DSPicoUsb.h"
+ #include "usb_descriptors.h"
+ 
+ static DldiIpcService sDldiIpcService;
+@@ -30,6 +33,11 @@ static ExitMode sExitMode;
+ static Arm7State sState;
+ static volatile u8 sMcuIrqFlag = false;
+ 
++#define RESET_CODE              0x0C04000C
++#define RESET_ADDRESS           (*(vu32*)0x02FFFE34)
++#define EJECT_DELAY_FRAMES      60
++
++static volatile u32 sEjectFrames;
+ static u32 sSdBlockCount;
+ static u8 sSector0Buffer[512] alignas(4);
+ 
+@@ -224,8 +232,58 @@ static void updateArm7ExitRequestedState()
+     performExit(sExitMode);
+ }
+ 
++static void waitFrames(u32 frames)
++{
++    for (u32 i = 0; i < frames; i++)
++    {
++        rtos_waitEvent(&sVBlankEvent, true, true);
++    }
++}
++
++static void clearUsbEvents()
++{
++    rtos_lockMutex(&gCardMutex);
++    card_romSetCmd(DSPICO_CMD_USB_COMMAND_CLEAR_EVENT_QUEUE);
++    card_romStartXfer(DSPICO_USB_DEFAULT_COMMAND_SETTINGS, false);
++    card_romWaitBusy();
++    rtos_unlockMutex(&gCardMutex);
++}
++
++static void returnToLauncher()
++{
++    tud_disconnect();
++    waitFrames(30);
++    dcd_int_disable(0);
++    clearUsbEvents();
++    snd_setMasterVolume(0);
++    snd_setMasterEnable(false);
++    rtos_disableIrqs();
++    *(vu32*)0x04000208 = 0;
++    ipc_disableRecvFifoNotEmptyIrq();
++    ipc_setArm7SyncBits(8);
++    do
++    {
++        while (ipc_isRecvFifoEmpty());
++    } while (ipc_recvWordDirect() != RESET_CODE);
++    ipc_setArm7SyncBits(1);
++    while (ipc_getArm9SyncBits() != 1);
++    ipc_setArm7SyncBits(0);
++    while (ipc_getArm9SyncBits() != 0);
++    ((void (*)(void))RESET_ADDRESS)();
++    while (true);
++}
++
+ static void updateArm7()
+ {
++    if (ipc_getArm9SyncBits() == 5)
++    {
++        returnToLauncher();
++    }
++    if (sEjectFrames != 0 && --sEjectFrames == 0)
++    {
++        ipc_setArm7SyncBits(9);
++    }
++
+     switch (sState)
+     {
+         case Arm7State::Idle:
+@@ -295,6 +353,10 @@ bool tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition, bool start, boo
+ {
+     (void) lun;
+     (void) power_condition;
++    if (load_eject && !start)
++    {
++        sEjectFrames = EJECT_DELAY_FRAMES;
++    }
+     return true;
+ }
+ 
+diff --git a/examples/mass-storage/arm9/source/main.cpp b/examples/mass-storage/arm9/source/main.cpp
+index 1ee4042..4e4e36b 100644
+--- a/examples/mass-storage/arm9/source/main.cpp
++++ b/examples/mass-storage/arm9/source/main.cpp
+@@ -8,6 +8,17 @@
+ #include <libtwl/ipc/ipcFifoSystem.h>
+ #include "dldiIpc.h"
+ 
++#define BOOTSTUB            ((const bootstub_t*)0x02FF4000)
++#define BOOTSTUB_SIGNATURE  0x62757473746F6F62ull
++#define KEYINPUT_B          (1 << 1)
++
++typedef struct
++{
++    u64 signature;
++    void (*arm9Reboot)(void);
++    void (*arm7Reboot)(void);
++} bootstub_t;
++
+ static rtos_event_t sVblankEvent;
+ 
+ static void vblankIrq(u32 irqMask)
+@@ -15,6 +26,15 @@ static void vblankIrq(u32 irqMask)
+     rtos_signalEvent(&sVblankEvent);
+ }
+ 
++static void returnToLauncher()
++{
++    ipc_setArm9SyncBits(5);
++    while (ipc_getArm7SyncBits() != 8);
++    rtos_disableIrqs();
++    *(vu32*)0x04000208 = 0;
++    BOOTSTUB->arm9Reboot();
++}
++
+ int main(int argc, char* argv[])
+ {
+     *(vu32*)0x04000000 = 0x10000;
+@@ -49,6 +69,11 @@ int main(int argc, char* argv[])
+     while (true)
+     {
+         rtos_waitEvent(&sVblankEvent, true, true);
++        bool exitRequested = !(*(vu16*)0x04000130 & KEYINPUT_B) || ipc_getArm7SyncBits() == 9;
++        if (exitRequested && BOOTSTUB->signature == BOOTSTUB_SIGNATURE)
++        {
++            returnToLauncher();
++        }
+     }
+ 
+     return 0;
