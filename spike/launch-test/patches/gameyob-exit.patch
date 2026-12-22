@@ -11,7 +11,7 @@ index b930c02..17c26b7 100644
  ASFLAGS	:=	-g $(ARCH)
  LDFLAGS	=	-specs=ds_arm7.specs -g $(ARCH) -Wl,-Map,$(notdir $*).map
 diff --git a/arm9/Makefile b/arm9/Makefile
-index 0dd7e31..81cb72e 100644
+index 0dd7e31..b41a2b9 100644
 --- a/arm9/Makefile
 +++ b/arm9/Makefile
 @@ -16,9 +16,9 @@ TARGET :=	gameyob
@@ -44,7 +44,7 @@ index 0dd7e31..81cb72e 100644
  CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
  SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 -BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
-+BINFILES	:=	menu_small.bin menu_tiny.bin
++BINFILES	:=	menu_small.bin menu_tiny.bin menu_body.bin
  GFX_FILES   :=  $(foreach dir, $(GFX),$(notdir $(wildcard $(dir)/*.png)))
   
  #---------------------------------------------------------------------------------
@@ -644,10 +644,10 @@ index 5c8bbbb..965a86c 100644
      // initGFX is called in initializeGameboy, but I also call it from here to
 diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
 new file mode 100644
-index 0000000..42fc870
+index 0000000..4b4aa4b
 --- /dev/null
 +++ b/arm9/source/slotmenu.cpp
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,241 @@
 +#include <nds.h>
 +#include <stdio.h>
 +#include <time.h>
@@ -666,6 +666,7 @@ index 0000000..42fc870
 +}
 +
 +#include "menu_small_bin.h"
++#include "menu_body_bin.h"
 +#include "menu_tiny_bin.h"
 +
 +#define SCREEN_BLACK 0x8010
@@ -816,8 +817,19 @@ index 0000000..42fc870
 +}
 +
 +static void showProblem(const char* title, const char* detail) {
-+    draw_notice(&canvas, &skin, title, detail);
-+    for (int i=0; i<120; i++) {
++    font_t body;
++    font_open(&body, menu_body_bin, menu_body_bin_size);
++    draw_problem(&canvas, &skin, &body, title, detail, true);
++    bool released = false;
++    while (true) {
++        swiWaitForVBlank();
++        readKeys();
++        bool pressed = keysPressed & ANY_KEY;
++        if (released && pressed)
++            break;
++        released |= !pressed;
++    }
++    while (keysPressed & ANY_KEY) {
 +        swiWaitForVBlank();
 +        readKeys();
 +    }
@@ -860,7 +872,7 @@ index 0000000..42fc870
 +    }
 +    else if (action == MENU_LOAD) {
 +        if (loadState(menu.slot) != 0)
-+            showProblem("CAN'T LOAD STATE", "This state cannot be used.");
++            showProblem("CAN'T LOAD STATE", "It is damaged, or was made by\nanother version of this menu.");
 +    }
 +    else if (action == MENU_RESET) {
 +        saveGame();

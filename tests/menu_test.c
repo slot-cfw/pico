@@ -246,6 +246,34 @@ static void background_is_black(void)
         CHECK(whole.pixels[x] == OPAQUE);
 }
 
+static void problems_are_centered_and_say_how_to_go_on(void)
+{
+    static const char lines[] = "First line of the reason\nand a second one.";
+    draw_problem(&screen, &skin, &small, "CAN'T LOAD STATE", lines, true);
+    draw_problem(&whole, &skin, &small, "CAN'T LOAD STATE", lines, false);
+    guards_hold();
+    int changed = 0;
+    for (int at = 0; at < PIXELS; at++)
+    {
+        CHECK(whole.pixels[at] & OPAQUE);
+        if (screen.pixels[at] == whole.pixels[at])
+            continue;
+        changed++;
+        CHECK(at / SCREEN_W > 120 && at / SCREEN_W < BAND_Y);
+    }
+    CHECK(changed > 0);
+    for (int y = 20; y < 120; y++)
+    {
+        int left = 0, right = SCREEN_W - 1;
+        while (left < SCREEN_W && whole.pixels[y * SCREEN_W + left] == OPAQUE)
+            left++;
+        while (right >= 0 && whole.pixels[y * SCREEN_W + right] == OPAQUE)
+            right--;
+        CHECK(left == SCREEN_W || (left > 8 && right < SCREEN_W - 8));
+    }
+    CHECK(memcmp(whole.pixels + BAND_Y * SCREEN_W, strip, sizeof(strip)) == 0);
+}
+
 static void rows_are_centered(void)
 {
     menu_t menu = opened(true, true);
@@ -399,6 +427,7 @@ int main(void)
     every_page_stays_on_the_canvas();
     moving_repaints_the_same_as_drawing_it_all();
     background_is_black();
+    problems_are_centered_and_say_how_to_go_on();
     rows_are_centered();
     dates_read_like_slot();
     short_menus_sit_in_the_middle();

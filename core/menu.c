@@ -22,6 +22,11 @@
 #define CELL_EDGE 3
 #define NOTICE_Y 62
 #define DETAIL_Y 114
+#define PROBLEM_Y 38
+#define REASON_Y 66
+#define REASON_STEP 17
+#define GO_ON_Y 140
+#define LINE_ROOM 64
 
 static const char row_names[][18] = {
     [MENU_RESUME] = "RESUME",
@@ -323,6 +328,28 @@ void draw_notice(canvas_t *canvas, const menu_skin_t *skin, const char *title, c
     draw_strip_pixels(canvas, skin);
     draw_centered(canvas, skin->small, NOTICE_Y, title, WHITE, SPACE);
     draw_centered(canvas, skin->tiny, DETAIL_Y, detail, FAINT, 0);
+}
+
+void draw_problem(canvas_t *canvas, const menu_skin_t *skin, const font_t *body, const char *title, const char *detail, bool can_go_on)
+{
+    canvas_rect(canvas, 0, 0, SCREEN_W, SCREEN_H, OPAQUE);
+    draw_strip_pixels(canvas, skin);
+    draw_centered(canvas, skin->small, PROBLEM_Y, title, WHITE, SPACE);
+    for (int y = REASON_Y; *detail; y += REASON_STEP)
+    {
+        char line[LINE_ROOM];
+        int length = 0;
+        while (detail[length] && detail[length] != '\n' && length < LINE_ROOM - 1)
+        {
+            line[length] = detail[length];
+            length++;
+        }
+        line[length] = 0;
+        draw_centered(canvas, body, y, line, FAINT, 0);
+        detail += length + (detail[length] == '\n');
+    }
+    if (can_go_on)
+        draw_centered(canvas, skin->tiny, GO_ON_Y, "PRESS ANY BUTTON", WHITE, SPACE);
 }
 
 void draw_progress(canvas_t *canvas, const menu_skin_t *skin, const char *title, int percent)

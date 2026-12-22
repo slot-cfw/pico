@@ -75,5 +75,6 @@ const char *menu_question(menu_action_t asking);
 void menu_when(const menu_slot_t *slot, char *text);
 menu_action_t menu_keys(menu_t *menu, unsigned held, unsigned pressed);
 void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, const menu_t *before);
+void draw_problem(canvas_t *canvas, const menu_skin_t *skin, const font_t *body, const char *title, const char *detail, bool can_go_on);
 void draw_notice(canvas_t *canvas, const menu_skin_t *skin, const char *title, const char *detail);
 void draw_progress(canvas_t *canvas, const menu_skin_t *skin, const char *title, int percent);

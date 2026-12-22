@@ -8,20 +8,33 @@
 #include "strip.h"
 
 #define MAGIC 0x4e524353
-#define VERSION 3
+#define VERSION 4
 #define SECTOR 512
 
-static const char *const screens[][2] = {
-    { "SAVING", NULL },
-    { "LOADING", NULL },
-    { "STATE SAVED", "" },
-    { "STATE SAVED", "Without its sound." },
-    { "STATE LOADED", "" },
-    { "STATE LOADED", "Without its sound." },
-    { "STATE NOT SAVED", "The game was busy. Try again." },
-    { "CAN'T WRITE TO SD CARD", "The state was not saved." },
-    { "CAN'T LOAD STATE", "This state cannot be used." },
-    { "CAN'T LOAD STATE", "Turn the console off." },
+typedef enum
+{
+    PROGRESS,
+    RESULT,
+    PROBLEM,
+    BROKEN,
+} kind_t;
+
+static const struct
+{
+    kind_t kind;
+    const char *title, *detail;
+} screens[] = {
+    { PROGRESS, "SAVING", NULL },
+    { PROGRESS, "LOADING", NULL },
+    { RESULT, "STATE SAVED", "" },
+    { RESULT, "STATE SAVED", "Without its sound." },
+    { RESULT, "STATE LOADED", "" },
+    { RESULT, "STATE LOADED", "Without its sound." },
+    { PROBLEM, "STATE NOT SAVED", "The game was busy.\nWait a moment and try again." },
+    { PROBLEM, "CAN'T WRITE TO SD CARD", "The state was not saved." },
+    { PROBLEM, "CAN'T LOAD STATE", "It is damaged, or was made by\nanother version of this menu." },
+    { BROKEN, "CAN'T LOAD STATE", "The SD card could not be read.\nTurn the console off and on." },
+    { PROBLEM, "CAN'T LOAD STATE", "It was created on another console." },
 };
 #define COUNT (sizeof(screens) / sizeof(screens[0]))
 
@@ -64,12 +77,14 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: menuscreens FOLDER SKIN OUTPUT\n");
         return 2;
     }
-    font_t tiny, small;
+    font_t tiny, small, body;
     size_t size;
     void *data = read_part(argv[1], "menu_tiny.bin", &size);
     bool ready = font_open(&tiny, data, size);
     data = read_part(argv[1], "menu_small.bin", &size);
     ready = font_open(&small, data, size) && ready;
+    data = read_part(argv[1], "menu_body.bin", &size);
+    ready = font_open(&body, data, size) && ready;
     menu_skin_t skin = { &tiny, &small, strip };
     ready = ready && add_empty_slot(argv[2], strip);
     FILE *out = ready ? fopen(argv[3], "wb") : NULL;
@@ -79,10 +94,13 @@ int main(int argc, char **argv)
     fwrite(header, 1, SECTOR, out);
     for (size_t i = 0; i < COUNT; i++)
     {
-        if (screens[i][1])
-            draw_notice(&canvas, &skin, screens[i][0], screens[i][1]);
+        const char *title = screens[i].title;
+        if (screens[i].kind == PROGRESS)
+            draw_progress(&canvas, &skin, title, 0);
+        else if (screens[i].kind == RESULT)
+            draw_notice(&canvas, &skin, title, screens[i].detail);
         else
-            draw_progress(&canvas, &skin, screens[i][0], 0);
+            draw_problem(&canvas, &skin, &body, title, screens[i].detail, screens[i].kind == PROBLEM);
         fwrite(pixels, 1, sizeof(pixels), out);
     }
     fwrite(strip, 1, sizeof(strip), out);
