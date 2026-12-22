@@ -7,7 +7,7 @@ bash builder/tools/build.sh build/gba-tools
 node builder/bundle.mjs build/gba-tools/out site/docs
 ```
 
-`build.sh` needs Docker. The pages workflow runs both commands, keeps the tools in the Actions cache, and stops if the page does not make the expected file. Edit the page in `builder/page`; `bundle.mjs` overwrites the copies in `site/docs`.
+`build.sh` needs Docker on an ARM computer. The pages workflow runs both commands, keeps the tools in the Actions cache, and stops if the page does not make the expected file. Edit the page in `builder/page`; `bundle.mjs` overwrites the copies in `site/docs`.
 
 `source.json` lists the source files with their checksums and the checksum the finished file must have. `plan.json` is the recorded list of tool runs. Both must be made again when the patch adds or removes files or changes includes, or when the GBARunner3 version changes.
 

@@ -16,18 +16,12 @@ get ndstool $D/ndstool/archive/refs/tags/v2.3.1.tar.gz a.tar.gz
 get xz-embedded https://github.com/tukaani-project/xz-embedded/archive/refs/tags/v2024-12-30.tar.gz a.tar.gz
 (cd "$W"; shasum -a 256 -c -) < "$(dirname "$0")/checksums.txt"
 for a in "$W"/dl/*/a.tar.*; do tar -xf "$a" -C "$(dirname "$a")/x"; done
-I=devkitpro/devkitarm@sha256
-copy() {
-id=$(docker create $3 "$1" true)
-mkdir -p "$W/$2"
-for d in devkitARM libnds; do docker cp -q "$id:/opt/devkitpro/$d" "$W/$2/$d"; done
+id=$(docker create devkitpro/devkitarm@sha256:94777d18e39d7240c3b18bea817bd5dbf14feb9377aab68dd10cad210030cf82 true)
+mkdir -p "$W/devkit"
+for d in devkitARM libnds; do docker cp -q "$id:/opt/devkitpro/$d" "$W/devkit/$d"; done
 docker rm "$id" > /dev/null
-}
-copy ${TOOLCHAIN:-$I:a998edf6b06416b5c053edbcd879abfa22b1b88e9cd3f267f5c4ee9fec71a93a} devkit
-copy $I:94777d18e39d7240c3b18bea817bd5dbf14feb9377aab68dd10cad210030cf82 target "--platform linux/arm64"
 cut -c67- "$(dirname "$0")/sysroot.sha256" | while read -r f; do
 mkdir -p "$W/$(dirname "$f")"
-cp "$W/target/${f#sysroot/}" "$W/$f"
+cp "$W/devkit/${f#sysroot/}" "$W/$f"
 done
 (cd "$W"; shasum -a 256 -c --quiet -) < "$(dirname "$0")/sysroot.sha256"
-rm -rf "$W/target"
