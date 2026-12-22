@@ -25,7 +25,7 @@ tests/install_test.sh
 cargo test --manifest-path tools/labels/Cargo.toml
 ```
 
-`labels assets launcher/arm9/data` regenerates the fonts and plain carts.
+`labels assets launcher/arm9/data` regenerates the fonts, the table, the slots and the plain carts.
 
 ## Installing
 
@@ -36,7 +36,7 @@ tools/install.sh /Volumes/CARD
 cargo run --release --manifest-path tools/labels/Cargo.toml -- card /Volumes/CARD
 ```
 
-Run the second command again after adding games or labels. Labels are read from `Labels/` on the card, laid out as slot does. Without it, games show a plain cart with their title.
+Run the second command again after adding games or labels. Labels are read from `Labels/` on the card, laid out as slot does. Box art and logos are downloaded from the art server slot uses, matched by checksum on your computer; only the matching pictures are requested. Without this step, games show a plain cart and their title.
 
 `tools/install.sh /Volumes/CARD --undo` makes Pico Launcher open at startup again.
 
@@ -48,5 +48,6 @@ Run the second command again after adding games or labels. Labels are read from 
 | `pico-launcher.nds` | The original Pico Launcher |
 | `Games/NDS`, `GBA`, `GBC`, `GB` | Games and their saves |
 | `_slot/labels/` | Converted carts |
+| `_slot/art/` | Converted box art and logos |
 | `_slot/backups/` | The two latest versions of each save |
 | `_slot/*.txt` | Settings and the last game played |

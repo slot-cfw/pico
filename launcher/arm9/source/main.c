@@ -8,14 +8,21 @@
 #include "facecache.h"
 #include "font_large_bin.h"
 #include "font_small_bin.h"
+#include "font_tiny_bin.h"
 #include "launch.h"
+#include "motion.h"
 #include "plain_gb_bin.h"
 #include "plain_gba_bin.h"
 #include "plain_gbc_bin.h"
 #include "plain_nds_bin.h"
 #include "prelaunch.h"
 #include "screens.h"
+#include "slot_ds_back_bin.h"
+#include "slot_ds_front_bin.h"
+#include "slot_gba_back_bin.h"
+#include "slot_gba_front_bin.h"
 #include "sound.h"
+#include "table_bin.h"
 #include "video.h"
 
 #define ROOT "fat:"
@@ -23,7 +30,6 @@
 #define PICO_LAUNCHER "pico-launcher.nds"
 #define DEFAULT_LAUNCHER "fat:/_picoboot.nds"
 #define STATUS_FRAMES 60
-#define FOOTER_TOUCH_W 90
 
 static const char *const emulators[SYSTEM_COUNT] = {
     [SYSTEM_GBA] = "fat:/_slot/GBARunner3.nds",
@@ -32,10 +38,25 @@ static const char *const emulators[SYSTEM_COUNT] = {
 };
 
 static const volatile char marker[] = "ds-carousel-launcher";
+static font_t tiny;
 static font_t small;
 static font_t large;
+static image_t table;
+static image_t slots[SLOT_COUNT][SLOT_LAYERS];
 static face_cache_t cache;
-static const theme_t theme = { &small, &large, face_cache_get, &cache };
+static const theme_t theme = {
+    .tiny = &tiny,
+    .small = &small,
+    .large = &large,
+    .table = &table,
+    .slot = {
+        [SLOT_CART] = { &slots[SLOT_CART][SLOT_BACK], &slots[SLOT_CART][SLOT_FRONT] },
+        [SLOT_CARD] = { &slots[SLOT_CARD][SLOT_BACK], &slots[SLOT_CARD][SLOT_FRONT] },
+    },
+    .face = face_cache_get,
+    .art = face_cache_art,
+    .context = &cache,
+};
 static library_t library;
 static carousel_t carousel;
 static settings_t settings;
@@ -87,26 +108,28 @@ static bool read_status(void)
     return changed;
 }
 
-static void draw_carousel(void)
+static void draw_carousel(bool top_too, bool bottom_too)
 {
-    draw_carousel_top(video_canvas(true), &theme, &carousel, &status);
-    draw_carousel_bottom(video_canvas(false), &theme, &carousel);
-    video_show(true, true);
+    if (top_too)
+        draw_carousel_top(video_canvas(true), &theme, &carousel, &status);
+    if (bottom_too)
+        draw_carousel_bottom(video_canvas(false), &theme, &carousel, &status);
+    video_show(top_too, bottom_too);
 }
 
 static bool ask(const char *title, const char *body, const char *yes)
 {
-    draw_message(video_canvas(false), &theme, title, body, "B Back", yes);
+    draw_message(video_canvas(false), &theme, title, body, "B BACK", yes);
     video_show(false, true);
     while (true)
     {
         input_t input;
         swiWaitForVBlank();
         read_input(&input);
-        bool footer = input.touched && input.touch_y >= FOOTER_Y - 4;
-        if (input.b || (footer && input.touch_x < FOOTER_TOUCH_W))
+        char key = footer_key(&input);
+        if (input.b || key == 'B')
             return false;
-        if (yes && (input.a || (footer && input.touch_x >= SCREEN_W - FOOTER_TOUCH_W)))
+        if (yes && (input.a || key == 'A'))
             return true;
     }
 }
@@ -122,25 +145,23 @@ static void stop(const char *title, const char *body)
 static void run_motion(motion_t motion, system_id_t system)
 {
     carousel_start_motion(&carousel, motion);
-    int frames = sound_play(system, motion == MOTION_INSERT, settings.volume);
-    bool moving = true;
-    while (moving || frames > 0)
-    {
-        if (moving)
-        {
-            moving = carousel_step(&carousel);
-            draw_carousel();
-        }
-        else
-            swiWaitForVBlank();
-        frames--;
-    }
-}
-
-static void load_faces(void)
-{
-    while (face_cache_load_next(&cache, &carousel))
+    while (face_cache_load_next(&cache, &carousel) || art_cache_load(&cache, &carousel))
         ;
+    int sound_frame = motion_sound_frame(motion, system);
+    bool sounded = false;
+    bool moving = true;
+    draw_carousel(true, true);
+    video_elapsed();
+    while (moving)
+    {
+        moving = carousel_step(&carousel, video_elapsed());
+        if (!sounded && carousel.frame >= sound_frame)
+        {
+            sound_play(system, motion == MOTION_INSERT, settings.volume);
+            sounded = true;
+        }
+        draw_carousel(system == SYSTEM_NDS, true);
+    }
 }
 
 static void set_seated(const game_t *game, bool seated)
@@ -155,18 +176,18 @@ static bool may_start(const game_t *game)
     const char *missing = missing_part(ROOT, game->system);
     if (missing)
     {
-        ask("Missing file", missing, NULL);
+        ask("MISSING FILE", missing, NULL);
         return false;
     }
     const char *path = game->path + ROOT_LENGTH + 1;
     if (game->system == SYSTEM_NDS && !ds_can_eject(game->path) && !was_told(ROOT, path))
     {
-        if (!ask("No eject", "This game cannot be ejected. To leave it, turn the console off.", "A Play"))
+        if (!ask("NO EJECT", "This game cannot be ejected. To leave it, turn the console off.", "A PLAY"))
             return false;
         mark_told(ROOT, path);
     }
     if (backup_save(ROOT, game) == BACKUP_FAILED)
-        return ask("No backup", "The save could not be backed up. Play anyway?", "A Play");
+        return ask("NO BACKUP", "The save could not be backed up. Play anyway?", "A PLAY");
     return true;
 }
 
@@ -175,7 +196,6 @@ static void play(const game_t *game)
     if (!may_start(game))
         return;
     set_seated(game, true);
-    load_faces();
     run_motion(MOTION_INSERT, game->system);
     const char *emulator = emulators[game->system];
     launch_t request = {
@@ -187,7 +207,7 @@ static void play(const game_t *game)
     const char *problem = launch(&request);
     set_seated(game, false);
     run_motion(MOTION_EJECT, game->system);
-    ask("Could not start", problem, NULL);
+    ask("COULD NOT START", problem, NULL);
 }
 
 static void open_pico_launcher(void)
@@ -196,12 +216,12 @@ static void open_pico_launcher(void)
     FILE *file = fopen(path, "rb");
     if (!file)
     {
-        ask("Missing file", PICO_LAUNCHER, NULL);
+        ask("MISSING FILE", PICO_LAUNCHER, NULL);
         return;
     }
     fclose(file);
     launch_t request = { .rom = path, .launcher = launcher };
-    ask("Could not start", launch(&request), NULL);
+    ask("COULD NOT START", launch(&request), NULL);
 }
 
 static void run_settings(void)
@@ -242,24 +262,31 @@ static void open_art(void)
         [SYSTEM_GBC] = { plain_gbc_bin, plain_gbc_bin_size },
         [SYSTEM_GB] = { plain_gb_bin, plain_gb_bin_size },
     };
+    font_open(&tiny, font_tiny_bin, font_tiny_bin_size);
     font_open(&small, font_small_bin, font_small_bin_size);
     font_open(&large, font_large_bin, font_large_bin_size);
+    image_parse(table_bin, table_bin_size, &table);
+    image_parse(slot_gba_back_bin, slot_gba_back_bin_size, &slots[SLOT_CART][SLOT_BACK]);
+    image_parse(slot_gba_front_bin, slot_gba_front_bin_size, &slots[SLOT_CART][SLOT_FRONT]);
+    image_parse(slot_ds_back_bin, slot_ds_back_bin_size, &slots[SLOT_CARD][SLOT_BACK]);
+    image_parse(slot_ds_front_bin, slot_ds_front_bin_size, &slots[SLOT_CARD][SLOT_FRONT]);
     cache.root = ROOT;
-    cache.fonts[FACE_SMALL] = &small;
-    cache.fonts[FACE_LARGE] = &large;
+    cache.fonts[FACE_SIDE] = &tiny;
+    cache.fonts[FACE_MIDDLE] = &small;
     for (int system = 0; system < SYSTEM_COUNT; system++)
-        for (int size = FACE_SMALL; size <= FACE_LARGE; size++)
-            face_parse(plain[system].data, plain[system].size, size, &cache.plain[system][size]);
+        face_parse(plain[system].data, plain[system].size, &cache.plain[system]);
 }
 
 static void open_library(void)
 {
-    canvas_clear(video_canvas(true), BACKDROP);
+    draw_table(video_canvas(true), &theme);
+    draw_table(video_canvas(false), &theme);
+    video_show(true, true);
     if (!fatInitDefault())
-        stop("No card", "The SD card could not be read.");
+        stop("NO CARD", "The SD card could not be read.");
     settings_read(ROOT, &settings);
     if (!library_scan(&library, ROOT))
-        stop("Too many games", "There is not enough memory to list them all.");
+        stop("TOO MANY GAMES", "There is not enough memory to list them all.");
     last_game_t last;
     bool found = last_game_read(ROOT, &last);
     carousel_init(&carousel, &library, found ? last.path : NULL);
@@ -269,10 +296,7 @@ static void open_library(void)
     last.seated = false;
     last_game_write(ROOT, &last);
     if (game && strcmp(game->path + ROOT_LENGTH + 1, last.path) == 0)
-    {
-        load_faces();
         run_motion(MOTION_EJECT, game->system);
-    }
 }
 
 int main(int argc, char **argv)
@@ -285,7 +309,8 @@ int main(int argc, char **argv)
     read_status();
     open_library();
     keysSetRepeat(20, 5);
-    bool changed = true;
+    bool top_changed = true;
+    bool bottom_changed = true;
     int frame = 0;
     while (true)
     {
@@ -293,21 +318,26 @@ int main(int argc, char **argv)
         read_input(&input);
         system_id_t system = carousel.system;
         action_t action = carousel_input(&carousel, &input);
-        changed |= system != carousel.system;
         if (action == ACTION_PLAY)
             play(carousel_game(&carousel, 0));
         else if (action == ACTION_OPEN_SETTINGS)
             run_settings();
-        changed |= action != ACTION_NONE;
-        changed |= carousel.slide != 0;
-        carousel_step(&carousel);
-        changed |= face_cache_load_next(&cache, &carousel);
-        if (++frame % STATUS_FRAMES == 0)
-            changed |= read_status();
-        if (changed)
-            draw_carousel();
+        int frames = video_elapsed();
+        if (action != ACTION_NONE || (frame += frames) >= STATUS_FRAMES)
+        {
+            frame = 0;
+            if (read_status() || action != ACTION_NONE)
+                top_changed = bottom_changed = true;
+        }
+        bottom_changed |= system != carousel.system || carousel.slide != 0;
+        carousel_step(&carousel, frames);
+        if (art_cache_load(&cache, &carousel))
+            top_changed = true;
         else
-            swiWaitForVBlank();
-        changed = false;
+            bottom_changed |= face_cache_load_next(&cache, &carousel);
+        bool top_ready = top_changed && carousel.slide == 0;
+        draw_carousel(top_ready, bottom_changed);
+        top_changed &= !top_ready;
+        bottom_changed = false;
     }
 }

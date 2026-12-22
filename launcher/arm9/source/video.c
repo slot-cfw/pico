@@ -10,6 +10,12 @@ static canvas_t canvases[2] = {
     { pixels[1], SCREEN_W, SCREEN_H },
 };
 static u16 *targets[2];
+static volatile int refreshes;
+
+static void count_refresh(void)
+{
+    refreshes++;
+}
 
 void video_init(void)
 {
@@ -21,6 +27,8 @@ void video_init(void)
     vramSetBankC(VRAM_C_SUB_BG);
     targets[0] = bgGetGfxPtr(bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0));
     targets[1] = bgGetGfxPtr(bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0));
+    irqSet(IRQ_VBLANK, count_refresh);
+    irqEnable(IRQ_VBLANK);
 }
 
 canvas_t *video_canvas(bool top)
@@ -41,4 +49,13 @@ void video_show(bool top, bool bottom)
         copy(1);
     if (bottom)
         copy(0);
+}
+
+int video_elapsed(void)
+{
+    static int seen;
+    int now = refreshes;
+    int passed = now - seen;
+    seen = now;
+    return passed;
 }

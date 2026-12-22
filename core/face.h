@@ -18,11 +18,19 @@ typedef struct
 
 typedef enum
 {
-    FACE_SMALL,
-    FACE_LARGE,
+    FACE_SIDE,
+    FACE_MIDDLE,
+    FACE_SIZES,
 } face_size_t;
 
-bool face_parse(const void *data, size_t size, face_size_t which, image_t *image);
-uint16_t *face_load(const char *root, const game_t *game, face_size_t which, image_t *image);
+typedef struct
+{
+    image_t image[FACE_SIZES];
+    void *memory;
+} face_t;
+
+bool face_parse(const void *data, size_t size, face_t *face);
+bool face_load(const char *root, const game_t *game, face_t *face);
+bool face_plain(const face_t *plain, const font_t *const fonts[FACE_SIZES], const game_t *game, const banner_t *banner, face_t *face);
+void face_free(face_t *face);
 void banner_read(const char *rom_path, banner_t *banner);
-uint16_t *face_plain(const image_t *plain, const font_t *font, const game_t *game, const banner_t *banner, image_t *image);

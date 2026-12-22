@@ -5,14 +5,12 @@
 #include "library.h"
 #include "store.h"
 
-#define SLIDE_FRAMES 8
-#define MOTION_FRAMES 24
-#define CART_SPACING 108
+#define SLIDE_FRAMES 14
+#define CART_UNIT 256
 #define MIDDLE_X 128
-#define SMALL_CART_Y 84
-#define FOOTER_Y 172
-#define ROW_Y 44
-#define ROW_STEP 36
+#define ROW_Y 52
+#define ROW_STEP 24
+#define FOOTER_Y 160
 
 typedef struct
 {
@@ -67,6 +65,6 @@ void carousel_init(carousel_t *carousel, const library_t *library, const char *l
 const game_t *carousel_game(const carousel_t *carousel, int offset);
 action_t carousel_input(carousel_t *carousel, const input_t *input);
 void carousel_start_motion(carousel_t *carousel, motion_t motion);
-bool carousel_step(carousel_t *carousel);
-int carousel_travel(const carousel_t *carousel, int distance);
+bool carousel_step(carousel_t *carousel, int frames);
+char footer_key(const input_t *input);
 settings_action_t settings_input(int *row, settings_t *settings, const input_t *input);

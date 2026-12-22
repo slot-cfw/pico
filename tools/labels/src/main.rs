@@ -1,5 +1,11 @@
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
+
+use labels::FetchError;
+
+const ART_SERVER: &str = "https://art.slot-cfw.fyi/";
+const DOWNLOAD_LIMIT: u64 = 32 * 1024 * 1024;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,13 +36,34 @@ fn card(root: &Path, all: bool) -> Result<bool, std::io::Error> {
             root.display()
         )));
     }
-    let summary = labels::convert(root, all)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let summary = labels::convert(root, all, Some(&|path| fetch(&agent, path)))?;
     println!(
-        "{} written, {} already current",
-        summary.written, summary.current
+        "{} carts written, {} already current, {} boxes and logos fetched",
+        summary.written, summary.current, summary.art
     );
+    if summary.offline {
+        println!("some box art could not be downloaded; run this again when online");
+    }
     for path in &summary.failed {
         println!("could not write {}", path.display());
     }
     Ok(summary.failed.is_empty())
+}
+
+fn fetch(agent: &ureq::Agent, path: &str) -> Result<Vec<u8>, FetchError> {
+    let url = format!("{ART_SERVER}{path}");
+    let mut response = agent.get(&url).call().map_err(|e| match e {
+        ureq::Error::StatusCode(404) => FetchError::Missing,
+        _ => FetchError::Offline,
+    })?;
+    response
+        .body_mut()
+        .with_config()
+        .limit(DOWNLOAD_LIMIT)
+        .read_to_vec()
+        .map_err(|_| FetchError::Offline)
 }

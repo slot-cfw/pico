@@ -4,7 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "art.h"
+
 #define FACE_HEADER 28
+#define MOST_BYTES (FACE_HEADER + FACE_SIZES * SCREEN_W * SCREEN_H * 2)
 #define ROM_BANNER_AT 0x68
 #define BANNER_ICON 0x20
 #define BANNER_PALETTE 0x220
@@ -17,66 +20,48 @@ static uint32_t half(const uint8_t *data)
     return data[0] | data[1] << 8;
 }
 
-static bool read_header(const uint8_t *data, size_t size, face_size_t which, image_t *image, size_t *start)
+bool face_parse(const void *data, size_t size, face_t *face)
 {
-    if (size < FACE_HEADER || memcmp(data, "SLF1", 4) != 0)
+    const uint8_t *bytes = data;
+    if (size < FACE_HEADER || memcmp(bytes, "SLF2", 4) != 0)
         return false;
     uint32_t value[12];
     for (int i = 0; i < 12; i++)
-        value[i] = half(data + 4 + i * 2);
-    for (int i = 0; i < 4; i++)
-        if (value[i] == 0 || value[i] > (i % 2 ? SCREEN_H : SCREEN_W))
-            return false;
-    size_t small = value[0] * value[1] * 2;
-    size_t large = value[2] * value[3] * 2;
-    if (size != FACE_HEADER + small + large)
-        return false;
-    const uint32_t *shape = value + which * 2;
-    const uint32_t *label = value + 4 + which * 4;
-    if (label[0] + label[2] > shape[0] || label[1] + label[3] > shape[1])
-        return false;
-    *image = (image_t){ shape[0], shape[1], label[0], label[1], label[2], label[3], NULL };
-    *start = FACE_HEADER + (which == FACE_LARGE ? small : 0);
-    return true;
-}
-
-bool face_parse(const void *data, size_t size, face_size_t which, image_t *image)
-{
-    size_t start;
-    if (!read_header(data, size, which, image, &start))
-        return false;
-    image->pixels = (const uint16_t *)((const uint8_t *)data + start);
-    return true;
-}
-
-uint16_t *face_load(const char *root, const game_t *game, face_size_t which, image_t *image)
-{
-    char path[512];
-    if (snprintf(path, sizeof(path), "%s/_slot/labels/%s/%s.slf", root, system_folder(game->system), game->stem) >= (int)sizeof(path))
-        return NULL;
-    FILE *file = fopen(path, "rb");
-    if (!file)
-        return NULL;
-    uint8_t header[FACE_HEADER];
-    uint16_t *pixels = NULL;
-    size_t start;
-    fseek(file, 0, SEEK_END);
-    long size = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    if (size > 0 && fread(header, 1, sizeof(header), file) == sizeof(header)
-        && read_header(header, size, which, image, &start))
+        value[i] = half(bytes + 4 + i * 2);
+    size_t start = FACE_HEADER;
+    for (int which = 0; which < FACE_SIZES; which++)
     {
-        size_t bytes = image->w * image->h * 2;
-        pixels = malloc(bytes);
-        if (pixels && (fseek(file, start, SEEK_SET) != 0 || fread(pixels, 1, bytes, file) != bytes))
-        {
-            free(pixels);
-            pixels = NULL;
-        }
-        image->pixels = pixels;
+        const uint32_t *shape = value + which * 2;
+        const uint32_t *label = value + 4 + which * 4;
+        if (shape[0] == 0 || shape[0] > SCREEN_W || shape[1] == 0 || shape[1] > SCREEN_H)
+            return false;
+        if (label[0] + label[2] > shape[0] || label[1] + label[3] > shape[1])
+            return false;
+        const uint16_t *pixels = (const uint16_t *)(bytes + start);
+        face->image[which] = (image_t){ shape[0], shape[1], label[0], label[1], label[2], label[3], pixels };
+        start += shape[0] * shape[1] * 2;
     }
-    fclose(file);
-    return pixels;
+    face->memory = NULL;
+    return size == start;
+}
+
+bool face_load(const char *root, const game_t *game, face_t *face)
+{
+    size_t size;
+    void *data = card_file(root, "labels", "slf", game, MOST_BYTES, &size);
+    if (data && face_parse(data, size, face))
+    {
+        face->memory = data;
+        return true;
+    }
+    free(data);
+    return false;
+}
+
+void face_free(face_t *face)
+{
+    free(face->memory);
+    memset(face, 0, sizeof(*face));
 }
 
 static void read_icon(const uint8_t *data, uint16_t *icon)
@@ -141,40 +126,43 @@ void banner_read(const char *rom_path, banner_t *banner)
     fclose(file);
 }
 
-static void draw_icon(canvas_t *canvas, const banner_t *banner, int x, int y, int scale)
+static void write_label(canvas_t *canvas, const image_t *plain, const font_t *font, const game_t *game, const banner_t *banner)
 {
-    for (int row = 0; row < ICON_SIDE; row++)
-        for (int column = 0; column < ICON_SIDE; column++)
-            if (banner->icon[row * ICON_SIDE + column] & OPAQUE)
-                canvas_rect(canvas, x + column * scale, y + row * scale, scale, scale, banner->icon[row * ICON_SIDE + column]);
-}
-
-uint16_t *face_plain(const image_t *plain, const font_t *font, const game_t *game, const banner_t *banner, image_t *image)
-{
-    size_t bytes = plain->w * plain->h * 2;
-    uint16_t *pixels = malloc(bytes);
-    if (!pixels)
-        return NULL;
-    memcpy(pixels, plain->pixels, bytes);
-    *image = *plain;
-    image->pixels = pixels;
-
-    canvas_t canvas = { pixels, plain->w, plain->h };
     const char *title = game->title;
-    int top = plain->label_y + 2;
-    int room = plain->label_h - 4;
+    int top = plain->label_y + 1;
+    int room = plain->label_h - 2;
     if (banner && banner->valid)
     {
-        int scale = plain->label_h >= 100 ? 2 : 1;
-        int side = ICON_SIDE * scale;
+        image_t icon = { .w = ICON_SIDE, .h = ICON_SIDE, .pixels = banner->icon };
         if (banner->title[0])
             title = banner->title;
-        draw_icon(&canvas, banner, plain->label_x + (plain->label_w - side) / 2, top, scale);
-        top += side + 2;
-        room -= side + 2;
+        canvas_image(canvas, &icon, plain->label_x + (plain->label_w - ICON_SIDE) / 2, top);
+        top += ICON_SIDE + 1;
+        room -= ICON_SIDE + 1;
     }
     int lines = room / font_height(font);
     if (lines > 0)
-        canvas_text_box(&canvas, font, plain->label_x + 3, top, plain->label_w - 6, lines, title, INK);
-    return pixels;
+        canvas_text_box(canvas, font, plain->label_x + 2, top, plain->label_w - 4, lines, title, INK);
+}
+
+bool face_plain(const face_t *plain, const font_t *const fonts[FACE_SIZES], const game_t *game, const banner_t *banner, face_t *face)
+{
+    size_t bytes[FACE_SIZES];
+    for (int i = 0; i < FACE_SIZES; i++)
+        bytes[i] = plain->image[i].w * plain->image[i].h * 2;
+    uint8_t *memory = malloc(bytes[FACE_SIDE] + bytes[FACE_MIDDLE]);
+    if (!memory)
+        return false;
+    face->memory = memory;
+    for (int i = 0; i < FACE_SIZES; i++)
+    {
+        const image_t *image = &plain->image[i];
+        uint16_t *pixels = (uint16_t *)(memory + (i == FACE_MIDDLE ? bytes[FACE_SIDE] : 0));
+        memcpy(pixels, image->pixels, bytes[i]);
+        face->image[i] = *image;
+        face->image[i].pixels = pixels;
+        canvas_t canvas = { pixels, image->w, image->h };
+        write_label(&canvas, image, fonts[i], game, banner);
+    }
+    return true;
 }

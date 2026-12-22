@@ -19,6 +19,7 @@ typedef struct
     const font_t *font;
     int x, y;
     uint16_t color;
+    int space;
 } pen_t;
 
 static const struct
@@ -51,7 +52,7 @@ void canvas_rect(canvas_t *canvas, int x, int y, int w, int h, uint16_t color)
             canvas->pixels[y * canvas->w + at] = color;
 }
 
-void canvas_image(canvas_t *canvas, const image_t *image, int x, int y, bool dimmed)
+void canvas_image(canvas_t *canvas, const image_t *image, int x, int y)
 {
     int left = x < 0 ? -x : 0;
     int top = y < 0 ? -y : 0;
@@ -63,7 +64,53 @@ void canvas_image(canvas_t *canvas, const image_t *image, int x, int y, bool dim
         uint16_t *to = canvas->pixels + (y + row) * canvas->w + x;
         for (int at = left; at < right; at++)
             if (from[at] & OPAQUE)
-                to[at] = dimmed ? OPAQUE | ((from[at] >> 1) & 0x3def) : from[at];
+                to[at] = from[at];
+    }
+}
+
+static uint16_t faded(uint16_t under, uint16_t over, int level)
+{
+    uint32_t low = (under & 0x7c1f) * (LEVEL_FULL - level) + (over & 0x7c1f) * level;
+    uint32_t high = (under & 0x3e0) * (LEVEL_FULL - level) + (over & 0x3e0) * level;
+    return OPAQUE | (low >> 4 & 0x7c1f) | (high >> 4 & 0x3e0);
+}
+
+void canvas_image_scaled(canvas_t *canvas, const image_t *image, int x, int y, int w, int h, int level)
+{
+    if (w <= 0 || h <= 0 || level <= 0)
+        return;
+    if (w == image->w && h == image->h && level == LEVEL_FULL)
+    {
+        canvas_image(canvas, image, x, y);
+        return;
+    }
+    uint32_t across = ((uint32_t)image->w << 16) / w;
+    uint32_t down = ((uint32_t)image->h << 16) / h;
+    int left = x < 0 ? -x : 0;
+    int right = x + w > canvas->w ? canvas->w - x : w;
+    int bottom = y + h > canvas->h ? canvas->h - y : h;
+    for (int row = y < 0 ? -y : 0; row < bottom; row++)
+    {
+        const uint16_t *from = image->pixels + ((row * down + down / 2) >> 16) * image->w;
+        uint16_t *to = canvas->pixels + (y + row) * canvas->w + x;
+        uint32_t source = left * across + across / 2;
+        for (int at = left; at < right; at++, source += across)
+        {
+            uint16_t pixel = from[source >> 16];
+            if (pixel & OPAQUE)
+                to[at] = level == LEVEL_FULL ? pixel : faded(to[at], pixel, level);
+        }
+    }
+}
+
+void canvas_shade(canvas_t *canvas)
+{
+    for (int i = 0; i < canvas->w * canvas->h; i++)
+    {
+        uint32_t pixel = canvas->pixels[i];
+        uint32_t low = (pixel & 0x7c1f) * 9 >> 5 & 0x7c1f;
+        uint32_t high = (pixel & 0x3e0) * 9 >> 5 & 0x3e0;
+        canvas->pixels[i] = OPAQUE | low | high;
     }
 }
 
@@ -239,7 +286,7 @@ static void draw_letter(pen_t *pen, uint32_t code)
             *pixel = blend(*pixel, pen->color, level);
         }
     }
-    pen->x += glyph.advance;
+    pen->x += glyph.advance + pen->space;
 }
 
 static void draw_span(pen_t *pen, const char *text, const char *end)
@@ -250,7 +297,26 @@ static void draw_span(pen_t *pen, const char *text, const char *end)
 
 void canvas_text(canvas_t *canvas, const font_t *font, int x, int y, const char *text, uint16_t color)
 {
-    pen_t pen = { canvas, font, x, y, color };
+    pen_t pen = { canvas, font, x, y, color, 0 };
+    draw_span(&pen, text, text + strlen(text));
+}
+
+int spaced_width(const font_t *font, const char *text, int space)
+{
+    const char *end = text + strlen(text);
+    int width = text < end ? -space : 0;
+    while (text < end)
+    {
+        glyph_t glyph;
+        letter_glyph(font, next_letter(&text, end), &glyph);
+        width += glyph.advance + space;
+    }
+    return width;
+}
+
+void canvas_text_spaced(canvas_t *canvas, const font_t *font, int x, int y, const char *text, uint16_t color, int space)
+{
+    pen_t pen = { canvas, font, x, y, color, space };
     draw_span(&pen, text, text + strlen(text));
 }
 
@@ -286,7 +352,7 @@ static const char *line_end(const font_t *font, const char *text, const char *en
     return stop;
 }
 
-int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
+static int draw_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color, bool centered)
 {
     const char *end = text + strlen(text);
     int lines = 0;
@@ -302,7 +368,7 @@ int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, i
             stop = fit_letters(font, text, newline ? newline : end, w - dots.advance);
         }
         int width = span_width(font, text, stop) + (cut ? dots.advance : 0);
-        pen_t pen = { canvas, font, x + (w - width) / 2, y + lines * font_height(font), color };
+        pen_t pen = { canvas, font, x + (centered ? (w - width) / 2 : 0), y + lines * font_height(font), color, 0 };
         draw_span(&pen, text, stop);
         if (cut)
             draw_letter(&pen, ELLIPSIS);
@@ -312,4 +378,14 @@ int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, i
             text++;
     }
     return lines;
+}
+
+int canvas_text_box(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
+{
+    return draw_lines(canvas, font, x, y, w, max_lines, text, color, true);
+}
+
+int canvas_text_lines(canvas_t *canvas, const font_t *font, int x, int y, int w, int max_lines, const char *text, uint16_t color)
+{
+    return draw_lines(canvas, font, x, y, w, max_lines, text, color, false);
 }

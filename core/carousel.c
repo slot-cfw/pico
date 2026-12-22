@@ -2,13 +2,12 @@
 
 #include <string.h>
 
-#define CART_BOX_W 96
-#define CART_BOX_H 72
-#define FOOTER_TOUCH 90
-#define SCREEN_RIGHT 256
-#define VALUE_X 130
-#define VALUE_MIDDLE 190
-#define SLIDE_LIMIT (CART_SPACING * 3 / 2)
+#include "motion.h"
+
+#define FOOTER_MIDDLE 88
+#define VALUE_X 140
+#define VALUE_MIDDLE 198
+#define SLIDE_LIMIT (CART_UNIT * 3 / 2)
 
 static bool path_matches(const char *path, const char *last)
 {
@@ -48,7 +47,7 @@ static void move(carousel_t *carousel, int step)
     if (!carousel_game(carousel, step))
         return;
     carousel->at[carousel->system] += step;
-    int from = carousel->slide + step * CART_SPACING;
+    int from = carousel->slide + step * CART_UNIT;
     if (from > SLIDE_LIMIT)
         from = SLIDE_LIMIT;
     if (from < -SLIDE_LIMIT)
@@ -72,25 +71,29 @@ static void change_system(carousel_t *carousel, int step)
     carousel->slide_from = 0;
 }
 
-static bool in_box(const input_t *input, int middle)
+char footer_key(const input_t *input)
 {
-    return input->touch_x >= middle - CART_BOX_W / 2 && input->touch_x < middle + CART_BOX_W / 2
-        && input->touch_y >= SMALL_CART_Y - CART_BOX_H / 2 && input->touch_y < SMALL_CART_Y + CART_BOX_H / 2;
+    if (!input->touched || input->touch_y < FOOTER_Y)
+        return 0;
+    return input->touch_x < FOOTER_MIDDLE ? 'B' : 'A';
+}
+
+static bool touches(const carousel_t *carousel, int offset, const input_t *input)
+{
+    place_t place = motion_bottom(carousel, offset);
+    return place.shown && input->touch_x >= place.x && input->touch_x < place.x + place.w
+        && input->touch_y >= place.y && input->touch_y < place.y + place.h;
 }
 
 static action_t touch_action(carousel_t *carousel, const input_t *input)
 {
-    if (input->touch_y >= FOOTER_Y - 4)
-    {
-        if (input->touch_x < FOOTER_TOUCH)
-            return ACTION_OPEN_SETTINGS;
-        return input->touch_x >= SCREEN_RIGHT - FOOTER_TOUCH ? ACTION_PLAY : ACTION_NONE;
-    }
-    if (in_box(input, MIDDLE_X))
+    if (carousel->library->count == 0)
+        return footer_key(input) ? ACTION_OPEN_SETTINGS : ACTION_NONE;
+    if (touches(carousel, 0, input))
         return ACTION_PLAY;
-    if (in_box(input, MIDDLE_X - CART_SPACING))
+    if (touches(carousel, -1, input))
         move(carousel, -1);
-    else if (in_box(input, MIDDLE_X + CART_SPACING))
+    else if (touches(carousel, 1, input))
         move(carousel, 1);
     return ACTION_NONE;
 }
@@ -125,34 +128,27 @@ void carousel_start_motion(carousel_t *carousel, motion_t motion)
     carousel->slide_from = 0;
 }
 
-bool carousel_step(carousel_t *carousel)
+bool carousel_step(carousel_t *carousel, int frames)
 {
     bool moving = false;
     if (carousel->slide_from != 0)
     {
-        int left = SLIDE_FRAMES - ++carousel->slide_frame;
+        carousel->slide_frame += frames;
+        int left = carousel->slide_frame < SLIDE_FRAMES ? SLIDE_FRAMES - carousel->slide_frame : 0;
         carousel->slide = carousel->slide_from * left * left / (SLIDE_FRAMES * SLIDE_FRAMES);
         moving = left > 0;
         if (!moving)
             carousel->slide_from = 0;
     }
-    if (carousel->motion != MOTION_NONE && carousel->frame < MOTION_FRAMES)
+    int end = motion_frames(carousel->motion, carousel->system);
+    if (carousel->motion != MOTION_NONE && carousel->frame < end)
     {
-        carousel->frame++;
-        moving |= carousel->frame < MOTION_FRAMES;
-        if (carousel->motion == MOTION_EJECT && carousel->frame == MOTION_FRAMES)
+        carousel->frame += frames;
+        moving |= carousel->frame < end;
+        if (carousel->motion == MOTION_EJECT && carousel->frame >= end)
             carousel->motion = MOTION_NONE;
     }
     return moving;
-}
-
-int carousel_travel(const carousel_t *carousel, int distance)
-{
-    int left = MOTION_FRAMES - carousel->frame;
-    int remaining = distance * left * left / (MOTION_FRAMES * MOTION_FRAMES);
-    if (carousel->motion == MOTION_INSERT)
-        return distance - remaining;
-    return carousel->motion == MOTION_EJECT ? remaining : 0;
 }
 
 static settings_action_t change_volume(settings_t *settings, int step)
@@ -166,8 +162,9 @@ static settings_action_t change_volume(settings_t *settings, int step)
 
 static settings_action_t touch_settings(int *row, settings_t *settings, const input_t *input)
 {
-    if (input->touch_y >= FOOTER_Y - 4)
-        return input->touch_x < FOOTER_TOUCH ? SETTINGS_CLOSE : SETTINGS_STAY;
+    char key = footer_key(input);
+    if (key)
+        return key == 'B' ? SETTINGS_CLOSE : *row == ROW_PICO_LAUNCHER ? SETTINGS_PICO_LAUNCHER : SETTINGS_STAY;
     int touched = input->touch_y < ROW_Y ? -1 : (input->touch_y - ROW_Y) / ROW_STEP;
     if (touched < 0 || touched >= ROW_COUNT)
         return SETTINGS_STAY;

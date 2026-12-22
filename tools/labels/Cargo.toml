@@ -7,9 +7,13 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+crc32fast = "1"
 fontdue = "0.9"
+image-webp = "0.2"
+serde_json = "1"
 slot-store = { path = "../../../slot/crates/slot-store", features = ["nds"] }
 slot-ui = { path = "../../../slot/crates/slot-ui", features = ["nds"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 png = "0.17"
