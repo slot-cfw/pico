@@ -28,7 +28,7 @@
 #define ROOT "fat:"
 #define ROOT_LENGTH (sizeof(ROOT) - 1)
 #define PICO_LAUNCHER "pico-launcher.nds"
-#define DEFAULT_LAUNCHER "fat:/_picoboot.nds"
+#define LAUNCHER "fat:/_picoboot.nds"
 #define STATUS_FRAMES 60
 
 static const char *const emulators[SYSTEM_COUNT] = {
@@ -61,7 +61,6 @@ static library_t library;
 static carousel_t carousel;
 static settings_t settings;
 static status_t status;
-static const char *launcher = DEFAULT_LAUNCHER;
 
 static void read_input(input_t *input)
 {
@@ -201,7 +200,7 @@ static void play(const game_t *game)
     launch_t request = {
         .rom = emulator ? emulator : game->path,
         .argument = emulator ? game->path : NULL,
-        .launcher = launcher,
+        .launcher = LAUNCHER,
         .menu = game->system == SYSTEM_NDS,
     };
     const char *problem = launch(&request);
@@ -220,7 +219,7 @@ static void open_pico_launcher(void)
         return;
     }
     fclose(file);
-    launch_t request = { .rom = path, .launcher = launcher };
+    launch_t request = { .rom = path, .launcher = LAUNCHER };
     ask("COULD NOT START", launch(&request), NULL);
 }
 
@@ -299,10 +298,9 @@ static void open_library(void)
         run_motion(MOTION_EJECT, game->system);
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
-    if (marker[0] && argc > 0 && argv[0] && argv[0][0])
-        launcher = argv[0];
+    (void)marker[0];
     video_init();
     sound_init();
     open_art();
