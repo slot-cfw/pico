@@ -24,6 +24,9 @@ original="$card/pico-launcher.nds"
 
 if [ "${2:-}" = --undo ]; then
     [ -f "$original" ] || stop "there is no pico-launcher.nds to put back"
+    if [ -f "$boot" ] && ! is_ours "$boot"; then
+        stop "_picoboot.nds is not ours, so it was left alone"
+    fi
     mv -f "$original" "$boot"
     echo "Pico Launcher opens at startup again"
     exit 0

@@ -20,6 +20,7 @@ The slot repository must sit beside this one.
 ```
 docker run --rm -v "$PWD":/w -w /w/launcher skylyrac/blocksds:slim-latest make
 tests/run.sh
+tests/build_test.sh
 tests/install_test.sh
 cargo test --manifest-path tools/labels/Cargo.toml
 ```

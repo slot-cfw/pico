@@ -80,6 +80,20 @@ static void failed_backup_keeps_the_old_one(void)
     remove_tree(root);
 }
 
+static void failed_copy_leaves_nothing_behind(void)
+{
+    const char *root = temp_root();
+    game_t game = red(root);
+    put_text(root, NEWEST, "one");
+    put_text(root, SAVE, "two");
+    CHECK(symlink("/dev/null", in_root(root, FRESH)) == 0);
+    CHECK(backup_save(root, &game) == BACKUP_FAILED);
+    CHECK(has_text(root, NEWEST, "one"));
+    struct stat info;
+    CHECK(lstat(in_root(root, FRESH), &info) != 0);
+    remove_tree(root);
+}
+
 static void half_written_backup_is_not_trusted(void)
 {
     const char *root = temp_root();
@@ -158,6 +172,7 @@ int main(void)
     keeps_the_latest_different_copy();
     copies_large_saves_exactly();
     failed_backup_keeps_the_old_one();
+    failed_copy_leaves_nothing_behind();
     half_written_backup_is_not_trusted();
     lost_newest_does_not_replace_previous();
     names_the_missing_file();

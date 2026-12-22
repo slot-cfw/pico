@@ -31,6 +31,26 @@ static bool make_store(const char *root)
     return stat(path, &info) == 0 && S_ISDIR(info.st_mode);
 }
 
+static bool file_holds(const char *path, const void *data, size_t size)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return false;
+    const char *expected = data;
+    char piece[256];
+    size_t got;
+    bool same = true;
+    while (same && (got = fread(piece, 1, sizeof(piece), file)) > 0)
+    {
+        same = got <= size && memcmp(piece, expected, got) == 0;
+        expected += got;
+        size -= same ? got : 0;
+    }
+    same = same && size == 0 && !ferror(file);
+    fclose(file);
+    return same;
+}
+
 bool write_file_safely(const char *path, const void *data, size_t size)
 {
     char fresh[STORE_PATH + 8];
@@ -41,7 +61,7 @@ bool write_file_safely(const char *path, const void *data, size_t size)
         return false;
     bool written = fwrite(data, 1, size, file) == size;
     written = fclose(file) == 0 && written;
-    if (!written)
+    if (!written || !file_holds(fresh, data, size))
     {
         remove(fresh);
         return false;

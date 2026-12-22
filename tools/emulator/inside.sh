@@ -3,7 +3,21 @@ export HOME=/tmp/h XDG_CONFIG_HOME=/tmp/h/.config XDG_RUNTIME_DIR=/tmp/h
 export DISPLAY=:1 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb
 cp -r /card /tmp/root
 cp /card/_picoboot.nds /tmp/boot.nds
-cat > /tmp/h/.config/melonDS/melonDS.toml <<'C'
+export MTOOLS_SKIP_CHECK=1
+sync=true
+if [ -n "${EMU_FULL:-}" ]; then
+    sync=false
+    truncate -s 40M /tmp/sd.img
+    mkfs.vfat -F 16 -s 8 /tmp/sd.img >/dev/null
+    mcopy -s -Q -i /tmp/sd.img /tmp/root/* ::
+    for size in 8388608 4194304 2097152 1048576 524288 262144 131072 65536 32768 16384 8192 4096; do
+        head -c $size /dev/zero >/tmp/fill
+        while mcopy -Q -i /tmp/sd.img /tmp/fill "::fill$((n = ${n:-0} + 1))" 2>/dev/null; do :; done
+        mdel -i /tmp/sd.img "::fill$n" 2>/dev/null
+    done
+    mdir -i /tmp/sd.img :: | tail -1 >/out/free.txt
+fi
+cat > /tmp/h/.config/melonDS/melonDS.toml <<C
 [Emu]
 DirectBoot = true
 ExternalBIOSEnable = false
@@ -13,7 +27,7 @@ Enable = true
 ImagePath = "/tmp/sd.img"
 ImageSize = 1
 ReadOnly = false
-FolderSync = true
+FolderSync = $sync
 FolderPath = "/tmp/root"
 [3D]
 Renderer = 0
@@ -66,7 +80,6 @@ for step in "$@"; do
     esac
     shoot "$(echo "$step" | tr ':+' '--')"
 done
-export MTOOLS_SKIP_CHECK=1
 sleep 1
 kill -9 "$emulator"
 image=/tmp/sd.img

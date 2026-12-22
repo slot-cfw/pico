@@ -65,4 +65,12 @@ tools/install.sh "$card" --undo >/dev/null || fail "undo failed"
 holds "$card/_picoboot.nds" original "original not restored"
 [ ! -e "$card/pico-launcher.nds" ] || fail "second copy left after undo"
 [ "$before" = "$(cd "$card" && find _slot Games -type f -exec cksum {} + | sort)" ] || fail "undo touched games or settings"
+
+new_card
+tools/install.sh "$card" >/dev/null
+printf 'newer Pico Launcher' > "$card/_picoboot.nds"
+before=$(snapshot "$card")
+if tools/install.sh "$card" --undo >/dev/null 2>&1; then fail "undo replaced an unknown launcher"; fi
+[ "$before" = "$(snapshot "$card")" ] || fail "undo changed a card it refused"
+
 echo "install ok"

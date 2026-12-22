@@ -31,7 +31,7 @@ static const char *const emulators[SYSTEM_COUNT] = {
     [SYSTEM_GB] = "fat:/_slot/gameyob.nds",
 };
 
-static const char marker[] __attribute__((used)) = "ds-carousel-launcher";
+static const volatile char marker[] = "ds-carousel-launcher";
 static font_t small;
 static font_t large;
 static face_cache_t cache;
@@ -277,7 +277,7 @@ static void open_library(void)
 
 int main(int argc, char **argv)
 {
-    if (argc > 0 && argv[0] && argv[0][0])
+    if (marker[0] && argc > 0 && argv[0] && argv[0][0])
         launcher = argv[0];
     video_init();
     sound_init();

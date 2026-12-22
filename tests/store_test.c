@@ -59,6 +59,19 @@ static void survives_power_loss_while_writing(void)
     remove_tree(root);
 }
 
+static void lost_writes_keep_the_old_settings(void)
+{
+    const char *root = temp_root();
+    put_text(root, "_slot/settings.txt", "volume=low\n");
+    CHECK(symlink("/dev/null", in_root(root, "_slot/settings.txt.new")) == 0);
+    settings_t settings = { .volume = VOLUME_OFF };
+    CHECK(!settings_write(root, &settings));
+    CHECK(read_volume(root) == VOLUME_LOW);
+    struct stat info;
+    CHECK(lstat(in_root(root, "_slot/settings.txt.new"), &info) != 0);
+    remove_tree(root);
+}
+
 static void last_game_round_trips(void)
 {
     const char *root = temp_root();
@@ -109,6 +122,7 @@ int main(void)
     round_trips_every_volume();
     keeps_lines_it_does_not_know();
     survives_power_loss_while_writing();
+    lost_writes_keep_the_old_settings();
     last_game_round_trips();
     rejects_a_damaged_last_game();
     told_is_remembered_per_game();

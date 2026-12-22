@@ -110,7 +110,10 @@ static backup_result_t back_up(const char *save, const char *newest, const char 
     char fresh[PATH_ROOM + 8];
     snprintf(fresh, sizeof(fresh), "%s.new", newest);
     if (!copy_file(save, fresh, buffer))
+    {
+        remove(fresh);
         return BACKUP_FAILED;
+    }
     if (exists(newest) && !replace(newest, previous))
         return BACKUP_FAILED;
     return replace(fresh, newest) ? BACKUP_DONE : BACKUP_FAILED;

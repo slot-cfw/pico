@@ -11,5 +11,5 @@ rm -rf "$out"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 shift
-docker run --rm --cpus 2 -v "$here/inside.sh:/inside.sh:ro" -v "$card:/card:ro" -v "$out:/out" \
+docker run --rm --cpus 2 -e EMU_FULL="${EMU_FULL:-}" -v "$here/inside.sh:/inside.sh:ro" -v "$card:/card:ro" -v "$out:/out" \
     slot-spike-melon timeout 75 bash /inside.sh "$@"
