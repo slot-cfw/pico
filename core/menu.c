@@ -180,23 +180,6 @@ menu_action_t menu_keys(menu_t *menu, unsigned held, unsigned pressed)
     return grid_keys(menu, pressed);
 }
 
-static void draw_wood(canvas_t *canvas, const menu_skin_t *skin, int x, int y, int w, int h)
-{
-    uint16_t colors[MENU_WOOD_COLORS];
-    for (int i = 0; i < MENU_WOOD_COLORS; i++)
-        colors[i] = OPAQUE | skin->wood[i * 2] | skin->wood[i * 2 + 1] << 8;
-    for (int row = y; row < y + h; row++)
-    {
-        int from = row % (MENU_WOOD_H * 2);
-        if (from >= MENU_WOOD_H)
-            from = MENU_WOOD_H * 2 - 1 - from;
-        const uint8_t *grain = skin->wood + MENU_WOOD_COLORS * 2 + from * SCREEN_W / 2;
-        uint16_t *to = canvas->pixels + row * canvas->w;
-        for (int at = x; at < x + w; at++)
-            to[at] = colors[grain[at / 2] >> (at % 2 * 4) & 15];
-    }
-}
-
 static void draw_centered(canvas_t *canvas, const font_t *font, int y, const char *text, uint16_t color, int space)
 {
     canvas_text_spaced(canvas, font, (SCREEN_W - spaced_width(font, text, space)) / 2, y, text, color, space);
@@ -240,7 +223,7 @@ static void draw_row(canvas_t *canvas, const menu_skin_t *skin, const menu_t *me
     int x = rows_x(skin, rows, count);
     int y = (BAND_Y - count * ROWS_STEP) / 2 + row * ROWS_STEP;
     bool chosen = row == menu->row;
-    draw_wood(canvas, skin, 0, y, SCREEN_W, ROWS_STEP);
+    canvas_rect(canvas, 0, y, SCREEN_W, ROWS_STEP, OPAQUE);
     for (int i = 0; chosen && i < 5; i++)
         canvas_rect(canvas, x - ARROW_GAP + i, y + (ROWS_STEP - ARROW_H) / 2 + i, 1, ARROW_H - i * 2, WHITE);
     canvas_text_spaced(canvas, skin->small, x, y + (ROWS_STEP - font_height(skin->small)) / 2, row_names[rows[row]], chosen ? WHITE : FAINT, SPACE);
@@ -271,7 +254,7 @@ static void draw_cell(canvas_t *canvas, const menu_skin_t *skin, const menu_t *m
     bool chosen = index == menu->slot;
     int x = GRID_X + index % 2 * GRID_STEP_X;
     int y = GRID_Y + index / 2 * GRID_STEP_Y;
-    draw_wood(canvas, skin, x, y, CELL_W, CELL_H);
+    canvas_rect(canvas, x, y, CELL_W, CELL_H, OPAQUE);
     if (chosen)
         draw_frame(canvas, x, y, CELL_W, CELL_H, CELL_BORDER, WHITE);
     x += CELL_EDGE;
@@ -294,8 +277,8 @@ static void draw_question(canvas_t *canvas, const menu_skin_t *skin, menu_action
 
 static void draw_corners(canvas_t *canvas, const menu_skin_t *skin, const status_t *status)
 {
-    draw_wood(canvas, skin, 0, 0, CORNER_W, CORNER_H);
-    draw_wood(canvas, skin, SCREEN_W - CORNER_W, 0, CORNER_W, CORNER_H);
+    canvas_rect(canvas, 0, 0, CORNER_W, CORNER_H, OPAQUE);
+    canvas_rect(canvas, SCREEN_W - CORNER_W, 0, CORNER_W, CORNER_H, OPAQUE);
     draw_status(canvas, skin->tiny, status, CORNER_H / 2 + 1);
 }
 
@@ -303,7 +286,7 @@ void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, co
 {
     bool all = !before || before->page != menu->page;
     if (all)
-        draw_wood(canvas, skin, 0, 0, SCREEN_W, BAND_Y);
+        canvas_rect(canvas, 0, 0, SCREEN_W, BAND_Y, OPAQUE);
     if (all || !same_status(&menu->status, &before->status))
         draw_corners(canvas, skin, &menu->status);
     if (menu->page == PAGE_ASK)
@@ -336,7 +319,7 @@ void draw_menu(canvas_t *canvas, const menu_skin_t *skin, const menu_t *menu, co
 
 void draw_notice(canvas_t *canvas, const menu_skin_t *skin, const char *title, const char *detail)
 {
-    draw_wood(canvas, skin, 0, 0, SCREEN_W, SCREEN_H);
+    canvas_rect(canvas, 0, 0, SCREEN_W, SCREEN_H, OPAQUE);
     draw_strip_pixels(canvas, skin);
     draw_centered(canvas, skin->small, NOTICE_Y, title, WHITE, SPACE);
     draw_centered(canvas, skin->tiny, DETAIL_Y, detail, FAINT, 0);

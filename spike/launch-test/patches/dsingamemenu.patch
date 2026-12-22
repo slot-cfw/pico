@@ -481,9 +481,18 @@ index c1ae43c..0c4ae29 100644
  /// @brief Returns whether \p keys is a combination that can be pressed: at least one supported button, and neither
  ///        Up and Down nor Left and Right together, since the D-pad cannot press opposite directions at once.
 diff --git a/source/installer/installer.cpp b/source/installer/installer.cpp
-index b0f6ef5..81740f3 100644
+index b0f6ef5..193d7a0 100644
 --- a/source/installer/installer.cpp
 +++ b/source/installer/installer.cpp
+@@ -20,7 +20,7 @@ extern "C" parasite_installer_header_t installer_header;
+ extern "C" void installer_flush();
+ 
+ // DSInGameMenu: 608 with the save states (rts_resident_t at 128).
+-static_assert(sizeof(cheat_menu_resident_t) == 608, "Must match the header in resident/entry.s");
++static_assert(sizeof(cheat_menu_resident_t) == 672, "Must match the header in resident/entry.s");
+ static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
+ 
+ /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
 @@ -116,8 +116,18 @@ static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
      return nullptr;
  }
@@ -504,7 +513,7 @@ index b0f6ef5..81740f3 100644
      header.status = PARASITE_INSTALLER_STATUS_INVALID_SDK_DATA;
      auto rom = (const nds_header_ntr_t*)0x02FFFE00;
 diff --git a/source/menu/cheatMenu.c b/source/menu/cheatMenu.c
-index dbc8395..5bb56bd 100644
+index dbc8395..75fc1cc 100644
 --- a/source/menu/cheatMenu.c
 +++ b/source/menu/cheatMenu.c
 @@ -1,36 +1,10 @@
@@ -548,7 +557,7 @@ index dbc8395..5bb56bd 100644
  
  #define REG_DISPCNT_SUB         (*(vu32*)0x04001000)
  #define REG_VCOUNT              (*(vu16*)0x04000006)
-@@ -40,243 +14,49 @@
+@@ -40,243 +14,48 @@
  #define REG_VRAMCNT_D           (*(vu8*)0x04000243)
  #define REG_VRAMCNT_I           (*(vu8*)0x04000249)
  #define REG_POWCNT              (*(vu16*)0x04000304)
@@ -716,7 +725,6 @@ index dbc8395..5bb56bd 100644
 +extern const u8 cheatmenu_tinyFontEnd[] __attribute__((visibility("hidden")));
 +extern const u8 cheatmenu_smallFont[] __attribute__((visibility("hidden")));
 +extern const u8 cheatmenu_smallFontEnd[] __attribute__((visibility("hidden")));
-+extern const u8 cheatmenu_wood[] __attribute__((visibility("hidden")));
  
 -// Called by cheatmenu_entry in entry.s.
  u32 cheatmenu_main(cheat_menu_resident_t* resident, u32 numberOfCheats);
@@ -809,7 +817,7 @@ index dbc8395..5bb56bd 100644
  static struct
  {
      u32 dispCnt;
-@@ -286,1209 +66,149 @@ static struct
+@@ -286,1209 +65,148 @@ static struct
      u16 backdrop;
      u8 vramCntD;
      u8 vramCntI;
@@ -2074,7 +2082,6 @@ index dbc8395..5bb56bd 100644
 +    menu_skin_t skin;
 +    skin.tiny = &sTiny;
 +    skin.small = &sSmall;
-+    skin.wood = cheatmenu_wood;
 +    skin.strip = NULL;
 +    draw_menu(&sScreen, &skin, &sMenu, before);
  }
@@ -2109,7 +2116,7 @@ index dbc8395..5bb56bd 100644
  {
      sSaved.powCnt = REG_POWCNT;
      sSaved.dispCnt = REG_DISPCNT_SUB;
-@@ -1497,33 +217,24 @@ static void saveSubEngineState(void)
+@@ -1497,33 +215,24 @@ static void saveSubEngineState(void)
      sSaved.backdrop = PALETTE_BG_SUB[0];
      sSaved.vramCntD = REG_VRAMCNT_D;
      sSaved.vramCntI = REG_VRAMCNT_I;
@@ -2155,7 +2162,7 @@ index dbc8395..5bb56bd 100644
      PALETTE_BG_SUB[0] = sSaved.backdrop;
      REG_MASTER_BRIGHT_SUB = sSaved.masterBright;
      REG_BLDCNT_SUB = sSaved.bldCnt;
-@@ -1531,211 +242,66 @@ static void restoreSubEngineState(void)
+@@ -1531,211 +240,66 @@ static void restoreSubEngineState(void)
      REG_DISPCNT_SUB = sSaved.dispCnt;
  }
  
@@ -2417,17 +2424,17 @@ index dbc8395..5bb56bd 100644
 -// DSInGameMenu: the Save States page.
 -#include "../savestates/menu/statesPage.c"
 diff --git a/source/menu/entry.s b/source/menu/entry.s
-index 9842fbb..fd46545 100644
+index 9842fbb..2bcbff9 100644
 --- a/source/menu/entry.s
 +++ b/source/menu/entry.s
-@@ -65,6 +65,21 @@ cheatmenu_invalidateDataCache:
+@@ -65,6 +65,18 @@ cheatmenu_invalidateDataCache:
      blo 1b
      bx lr
  
 +.section ".rodata.cheatmenu_skin", "a"
 +.balign 4
-+.global cheatmenu_tinyFont, cheatmenu_tinyFontEnd, cheatmenu_smallFont, cheatmenu_smallFontEnd, cheatmenu_wood
-+.hidden cheatmenu_tinyFont, cheatmenu_tinyFontEnd, cheatmenu_smallFont, cheatmenu_smallFontEnd, cheatmenu_wood
++.global cheatmenu_tinyFont, cheatmenu_tinyFontEnd, cheatmenu_smallFont, cheatmenu_smallFontEnd
++.hidden cheatmenu_tinyFont, cheatmenu_tinyFontEnd, cheatmenu_smallFont, cheatmenu_smallFontEnd
 +cheatmenu_tinyFont:
 +    .incbin "skin/menu_tiny.bin"
 +cheatmenu_tinyFontEnd:
@@ -2435,9 +2442,6 @@ index 9842fbb..fd46545 100644
 +cheatmenu_smallFont:
 +    .incbin "skin/menu_small.bin"
 +cheatmenu_smallFontEnd:
-+.balign 4
-+cheatmenu_wood:
-+    .incbin "skin/menu_wood.bin"
 +
  .section ".bss.cheatmenu_stack", "aw", %nobits
  .balign 8
@@ -2536,6 +2540,19 @@ index 0000000..734f160
 +{
 +    return (s32)(u32)__aeabi_idivmod(number, divisor);
 +}
+diff --git a/source/resident/entry.s b/source/resident/entry.s
+index c854726..e725241 100644
+--- a/source/resident/entry.s
++++ b/source/resident/entry.s
+@@ -25,7 +25,7 @@ irqHandlerContinueAddress:
+     .word 0                     // hotkey
+     // DSInGameMenu: saveStates (rts_resident_t), aligned to a cache line.
+     .balign 32, 0
+-    .space 480
++    .space 544
+ 
+ // The installer replaces the first instructions of OS_IrqHandler with code that saves the access permissions of the
+ // protection regions in r0 (data) and r1 (instructions), allows read/write access in every region and jumps here.
 diff --git a/source/resident/resident.c b/source/resident/resident.c
 index de92636..701559a 100644
 --- a/source/resident/resident.c
@@ -2646,7 +2663,7 @@ index de92636..701559a 100644
 +    sPreviousCombo = false;
  }
 diff --git a/source/savestates/common/SaveStates.h b/source/savestates/common/SaveStates.h
-index 39acd8d..4b7417b 100644
+index 39acd8d..dfe1d93 100644
 --- a/source/savestates/common/SaveStates.h
 +++ b/source/savestates/common/SaveStates.h
 @@ -18,8 +18,8 @@
@@ -2729,8 +2746,9 @@ index 39acd8d..4b7417b 100644
 +#define RTS_SCREENS_SECTORS             (RTS_STRIP_SECTOR + RTS_STRIP_SECTORS)
  #define RTS_SCREENS_MAGIC               0x4E524353 // "SCRN"
 -#define RTS_SCREENS_VERSION             2
+-#define RTS_MENU_MAX_FILE_RUNS          4
 +#define RTS_SCREENS_VERSION             3
- #define RTS_MENU_MAX_FILE_RUNS          4
++#define RTS_MENU_MAX_FILE_RUNS          8
 +#define RTS_REQUEST_PATH                "/_slot/request.bin"
 +#define RTS_REQUEST_RESTART0            0x74736572
 +#define RTS_REQUEST_RESTART1            0x00747261
@@ -3021,7 +3039,7 @@ index 01ac012..fa83e4b 100644
          resident->saveStates.stateRuns, RTS_STATE_MAX_FILE_RUNS, &resident->saveStates.stateRunCount);
  }
 diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
-index 13ed57e..8d5c34b 100644
+index 13ed57e..12210ec 100644
 --- a/source/savestates/resident/saveState.c
 +++ b/source/savestates/resident/saveState.c
 @@ -12,7 +12,7 @@
@@ -3057,6 +3075,18 @@ index 13ed57e..8d5c34b 100644
  #define REG_POWCNT1             (*(vu16*)0x04000304)
  #define REG_GXSTAT              (*(vu32*)0x04000600)
  #define REG_DISPCAPCNT          (*(vu32*)0x04000064)
+@@ -184,9 +192,9 @@ static const io_reg_t kIoRegs[] =
+ 
+ _Static_assert(sizeof(kIoRegs) / sizeof(kIoRegs[0]) == RTS_IO_REG_COUNT, "RTS_IO_REG_COUNT must match kIoRegs");
+ 
+-_Static_assert(offsetof(cheat_menu_resident_t, saveStates) == 128 && sizeof(cheat_menu_resident_t) == 608,
++_Static_assert(offsetof(cheat_menu_resident_t, saveStates) == 128 && sizeof(cheat_menu_resident_t) == 672,
+     "resident/entry.s must match cheat_menu_resident_t");
+-_Static_assert(sizeof(rts_resident_t) == 480, "resident/entry.s must match rts_resident_t");
++_Static_assert(sizeof(rts_resident_t) == 544, "resident/entry.s must match rts_resident_t");
+ // The parts that the arm9 and the arm7 write are in cache lines of their own.
+ _Static_assert(offsetof(rts_resident_t, arm7FifoCount) % 32 == 0 && offsetof(rts_resident_t, arm9FifoCount) % 32 == 0 &&
+     offsetof(rts_resident_t, slotSector) % 32 == 0, "The blocks of rts_resident_t must be aligned to cache lines");
 @@ -207,6 +215,7 @@ void rts_flushData(const void* start, u32 size) __attribute__((visibility("hidde
  
  static u32 sSaveFrames;

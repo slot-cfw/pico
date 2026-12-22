@@ -70,8 +70,8 @@ int main(int argc, char **argv)
     bool ready = font_open(&tiny, data, size);
     data = read_part(argv[1], "menu_small.bin", &size);
     ready = font_open(&small, data, size) && ready;
-    menu_skin_t skin = { &tiny, &small, read_part(argv[1], "menu_wood.bin", &size), strip };
-    ready = size == MENU_WOOD_SIZE && ready && add_empty_slot(argv[2], strip);
+    menu_skin_t skin = { &tiny, &small, strip };
+    ready = ready && add_empty_slot(argv[2], strip);
     FILE *out = ready ? fopen(argv[3], "wb") : NULL;
     if (!out)
         return 1;

@@ -161,8 +161,7 @@ pub fn write_menu(dir: &Path) -> Result<(), Error> {
     fs::create_dir_all(dir)?;
     let tiny = format!("{CAPITALS}{SMALL_LETTERS}");
     fs::write(dir.join("menu_tiny.bin"), font::font_with(9.0, &tiny))?;
-    fs::write(dir.join("menu_small.bin"), font::font_with(12.0, CAPITALS))?;
-    fs::write(dir.join("menu_wood.bin"), scene::wood())
+    fs::write(dir.join("menu_small.bin"), font::font_with(12.0, CAPITALS))
 }
 
 fn name_of(cart: &Cart) -> String {

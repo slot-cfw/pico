@@ -8,9 +8,6 @@
 #define MENU_WHEN_SIZE 13
 #define MENU_PICTURE_W 64
 #define MENU_PICTURE_H 48
-#define MENU_WOOD_H 64
-#define MENU_WOOD_COLORS 16
-#define MENU_WOOD_SIZE (MENU_WOOD_COLORS * 2 + SCREEN_W * MENU_WOOD_H / 2)
 #define MENU_BAR_X 70
 #define MENU_BAR_Y 100
 #define MENU_BAR_W 116
@@ -68,7 +65,6 @@ typedef struct
 typedef struct
 {
     const font_t *tiny, *small;
-    const uint8_t *wood;
     const uint16_t *strip;
 } menu_skin_t;
 

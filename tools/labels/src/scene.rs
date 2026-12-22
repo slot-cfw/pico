@@ -104,32 +104,3 @@ pub fn assets() -> Vec<(&'static str, Vec<u8>)> {
     }
     out
 }
-
-pub fn wood() -> Vec<u8> {
-    const TOP: u32 = 84;
-    const ROWS: u32 = 64;
-    const DIM: f32 = 9.0 / 32.0;
-    const DITHER: [[f32; 4]; 4] = [
-        [0.0, 8.0, 2.0, 10.0],
-        [12.0, 4.0, 14.0, 6.0],
-        [3.0, 11.0, 1.0, 9.0],
-        [15.0, 7.0, 13.0, 5.0],
-    ];
-    let shades: Vec<u8> = (0..ROWS * SCREEN_W)
-        .map(|i| {
-            let (x, y) = (i % SCREEN_W, i / SCREEN_W);
-            let [r, g, b] = table_at(x, TOP + y);
-            let light = (0.3 * r + 0.59 * g + 0.11 * b) * 31.0 / 255.0 * DIM;
-            let step = (DITHER[(y % 4) as usize][(x % 4) as usize] + 0.5) / 16.0;
-            (light + step).clamp(0.0, 15.0) as u8
-        })
-        .collect();
-    let mut out = Vec::new();
-    for shade in 0..16u16 {
-        out.extend((shade | shade << 5 | shade << 10).to_le_bytes());
-    }
-    for pair in shades.chunks(2) {
-        out.push(pair[0] | pair[1] << 4);
-    }
-    out
-}

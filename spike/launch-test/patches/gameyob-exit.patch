@@ -11,7 +11,7 @@ index b930c02..17c26b7 100644
  ASFLAGS	:=	-g $(ARCH)
  LDFLAGS	=	-specs=ds_arm7.specs -g $(ARCH) -Wl,-Map,$(notdir $*).map
 diff --git a/arm9/Makefile b/arm9/Makefile
-index 0dd7e31..b3ce2a1 100644
+index 0dd7e31..81cb72e 100644
 --- a/arm9/Makefile
 +++ b/arm9/Makefile
 @@ -16,9 +16,9 @@ TARGET :=	gameyob
@@ -44,7 +44,7 @@ index 0dd7e31..b3ce2a1 100644
  CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
  SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 -BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
-+BINFILES	:=	menu_small.bin menu_tiny.bin menu_wood.bin
++BINFILES	:=	menu_small.bin menu_tiny.bin
  GFX_FILES   :=  $(foreach dir, $(GFX),$(notdir $(wildcard $(dir)/*.png)))
   
  #---------------------------------------------------------------------------------
@@ -644,10 +644,10 @@ index 5c8bbbb..965a86c 100644
      // initGFX is called in initializeGameboy, but I also call it from here to
 diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
 new file mode 100644
-index 0000000..f0426d0
+index 0000000..42fc870
 --- /dev/null
 +++ b/arm9/source/slotmenu.cpp
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,229 @@
 +#include <nds.h>
 +#include <stdio.h>
 +#include <time.h>
@@ -667,7 +667,6 @@ index 0000000..f0426d0
 +
 +#include "menu_small_bin.h"
 +#include "menu_tiny_bin.h"
-+#include "menu_wood_bin.h"
 +
 +#define SCREEN_BLACK 0x8010
 +#define SCREEN_DIMMED 0x8008
@@ -683,7 +682,7 @@ index 0000000..f0426d0
 +static canvas_t canvas = { (uint16_t*)0x06200000, SCREEN_W, SCREEN_H };
 +static font_t tinyFont, smallFont;
 +static u16 strip[STRIP_PIXELS];
-+static menu_skin_t skin = { &tinyFont, &smallFont, menu_wood_bin, strip };
++static menu_skin_t skin = { &tinyFont, &smallFont, strip };
 +static state_extra_t extras[MENU_SLOTS];
 +static state_extra_t current;
 +

@@ -8,11 +8,10 @@ static uint16_t memory[GUARD * 2 + PIXELS];
 static uint16_t other[PIXELS];
 static canvas_t screen = { memory + GUARD, SCREEN_W, SCREEN_H };
 static canvas_t whole = { other, SCREEN_W, SCREEN_H };
-static uint8_t wood[MENU_WOOD_SIZE];
 static uint16_t picture[MENU_PICTURE_W * MENU_PICTURE_H];
 static uint16_t strip[STRIP_SIZE / 2];
 static font_t tiny, small;
-static menu_skin_t skin = { &tiny, &small, wood, strip };
+static menu_skin_t skin = { &tiny, &small, strip };
 
 static menu_t opened(bool states, bool leave)
 {
@@ -232,20 +231,26 @@ static int first_white(int x, int step, int y, int h)
     return -1;
 }
 
-static void draw_plain(const menu_t *menu)
+static void background_is_black(void)
 {
-    static uint8_t saved[MENU_WOOD_SIZE];
-    memcpy(saved, wood, sizeof(wood));
-    memset(wood, 0, sizeof(wood));
-    draw_menu(&whole, &skin, menu, NULL);
-    memcpy(wood, saved, sizeof(wood));
+    menu_t menu = opened(true, true);
+    for (int page = PAGE_ROWS; page <= PAGE_ASK; page++)
+    {
+        menu.page = page;
+        draw_menu(&whole, &skin, &menu, NULL);
+        for (int x = 0; x < SCREEN_W; x++)
+            CHECK(whole.pixels[x] == OPAQUE && whole.pixels[(BAND_Y - 1) * SCREEN_W + x] == OPAQUE);
+    }
+    draw_notice(&whole, &skin, "SAVING", "");
+    for (int x = 0; x < SCREEN_W; x++)
+        CHECK(whole.pixels[x] == OPAQUE);
 }
 
 static void rows_are_centered(void)
 {
     menu_t menu = opened(true, true);
     menu.row = 2;
-    draw_plain(&menu);
+    draw_menu(&whole, &skin, &menu, NULL);
     int left = -1;
     int right = first_white(SCREEN_W - 1, -1, 20, BAND_Y - 20);
     for (int x = 0; x < SCREEN_W && left < 0; x++)
@@ -264,7 +269,7 @@ static void rows_are_centered(void)
 static void short_menus_sit_in_the_middle(void)
 {
     menu_t menu = opened(false, false);
-    draw_plain(&menu);
+    draw_menu(&whole, &skin, &menu, NULL);
     int top = -1, bottom = -1;
     for (int y = 0; y < BAND_Y; y++)
         for (int x = 0; x < SCREEN_W; x++)
@@ -285,10 +290,10 @@ static void battery_and_clock_sit_in_the_corners(void)
         menu.page = page;
         menu.asking = MENU_RESET;
         menu.status = (status_t){ -1, -1, -1, false };
-        draw_plain(&menu);
+        draw_menu(&whole, &skin, &menu, NULL);
         CHECK(first_white(0, 1, 2, 14) == -1 || first_white(0, 1, 2, 14) > 60);
         menu.status = (status_t){ 14, 5, 15, false };
-        draw_plain(&menu);
+        draw_menu(&whole, &skin, &menu, NULL);
         int left = first_white(0, 1, 2, 14);
         int right = first_white(SCREEN_W - 1, -1, 2, 14);
         CHECK(left >= 6 && left <= 12);
@@ -322,7 +327,7 @@ static void the_footer_keeps_the_seated_cart(void)
 static void without_a_strip_the_footer_is_left_alone(void)
 {
     menu_t menu = opened(true, true);
-    menu_skin_t bare = { &tiny, &small, wood, NULL };
+    menu_skin_t bare = { &tiny, &small, NULL };
     draw_menu(&whole, &skin, &menu, NULL);
     for (int i = 0; i < PIXELS; i++)
         screen.pixels[i] = i < BAND_Y * SCREEN_W ? 0 : strip[i - BAND_Y * SCREEN_W];
@@ -376,8 +381,6 @@ int main(void)
 {
     void *tiny_data = load_font("launcher/arm9/data/font_tiny.bin", &tiny);
     void *small_data = load_font("launcher/arm9/data/font_small.bin", &small);
-    for (size_t i = 0; i < sizeof(wood); i++)
-        wood[i] = i * 37 + i / 251;
     for (size_t i = 0; i < sizeof(strip) / 2; i++)
         strip[i] = OPAQUE | (i * 29 & 0x3fff);
     for (int i = 0; i < GUARD; i++)
@@ -395,6 +398,7 @@ int main(void)
     quitting_does_not_ask();
     every_page_stays_on_the_canvas();
     moving_repaints_the_same_as_drawing_it_all();
+    background_is_black();
     rows_are_centered();
     dates_read_like_slot();
     short_menus_sit_in_the_middle();

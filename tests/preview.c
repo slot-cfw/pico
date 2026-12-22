@@ -62,12 +62,11 @@ static void draw_menus(const game_t *game)
     static uint16_t picture[MENU_PICTURE_W * MENU_PICTURE_H];
     size_t size;
     font_t tiny, small;
-    void *data[] = { file_read("build/menu/menu_tiny.bin", &size), NULL, NULL };
+    void *data[] = { file_read("build/menu/menu_tiny.bin", &size), NULL };
     CHECK(font_open(&tiny, data[0], size));
     data[1] = file_read("build/menu/menu_small.bin", &size);
     CHECK(font_open(&small, data[1], size));
-    data[2] = file_read("build/menu/menu_wood.bin", &size);
-    menu_skin_t skin = { &tiny, &small, data[2], strip };
+    menu_skin_t skin = { &tiny, &small, strip };
     for (int i = 0; i < MENU_PICTURE_W * MENU_PICTURE_H; i++)
         picture[i] = i / MENU_PICTURE_W / 2 << 5 | 12;
     draw_strip(strip, &theme, game);
@@ -87,7 +86,7 @@ static void draw_menus(const game_t *game)
     }
     draw_progress(&bottom, &skin, "SAVING", 40);
     save("menu-saving");
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 2; i++)
         free(data[i]);
 }
 
