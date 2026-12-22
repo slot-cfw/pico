@@ -62,7 +62,7 @@ index 42a9d81..6d0252a 100644
              pauseGameboy();
  
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..e76f7f1 100644
+index b324137..8273e6c 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
 @@ -101,7 +101,7 @@ struct KeyConfig {
@@ -70,7 +70,7 @@ index b324137..e76f7f1 100644
      "Main",
      {KEY_GB_A,KEY_GB_B,KEY_GB_SELECT,KEY_GB_START,KEY_GB_RIGHT,KEY_GB_LEFT,KEY_GB_UP,KEY_GB_DOWN,
 -        KEY_MENU,KEY_FAST_FORWARD,KEY_SAVE,KEY_SCALE,KEY_MENU}
-+        KEY_NONE,KEY_FAST_FORWARD,KEY_SAVE,KEY_SCALE,KEY_MENU}
++        KEY_NONE,KEY_NONE,KEY_SAVE,KEY_SCALE,KEY_MENU}
  };
  
  std::vector<KeyConfig> keyConfigs;
