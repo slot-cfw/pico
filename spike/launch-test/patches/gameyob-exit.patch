@@ -62,19 +62,82 @@ index 42a9d81..6d0252a 100644
              pauseGameboy();
  
 diff --git a/arm9/source/inputhelper.cpp b/arm9/source/inputhelper.cpp
-index b324137..8273e6c 100644
+index b324137..19feb9f 100644
 --- a/arm9/source/inputhelper.cpp
 +++ b/arm9/source/inputhelper.cpp
-@@ -101,7 +101,7 @@ struct KeyConfig {
+@@ -101,23 +101,12 @@ struct KeyConfig {
  KeyConfig defaultKeyConfig = {
      "Main",
      {KEY_GB_A,KEY_GB_B,KEY_GB_SELECT,KEY_GB_START,KEY_GB_RIGHT,KEY_GB_LEFT,KEY_GB_UP,KEY_GB_DOWN,
 -        KEY_MENU,KEY_FAST_FORWARD,KEY_SAVE,KEY_SCALE,KEY_MENU}
-+        KEY_NONE,KEY_NONE,KEY_SAVE,KEY_SCALE,KEY_MENU}
++        KEY_NONE,KEY_NONE,KEY_SAVE,KEY_SCALE,KEY_NONE}
  };
  
  std::vector<KeyConfig> keyConfigs;
-@@ -823,8 +823,29 @@ bool keyJustPressed(int key) {
+ unsigned int selectedKeyConfig=0;
+ 
+-// Return false if there is no key assigned to opening the menu (including touch).
+-bool checkKeyAssignedToMenu(KeyConfig* config) {
+-    for (int i=0; i<NUM_DS_KEYS; i++) {
+-        if (config->gbKeys[i] == KEY_MENU || config->gbKeys[i] == KEY_MENU_PAUSE) {
+-            return true;
+-        }
+-    }
+-
+-    return false;
+-}
+-
+ void loadKeyConfig() {
+     KeyConfig* keyConfig = &keyConfigs[selectedKeyConfig];
+     for (int i=0; i<NUM_GB_KEYS; i++)
+@@ -125,10 +114,6 @@ void loadKeyConfig() {
+     for (int i=0; i<NUM_DS_KEYS; i++) {
+         keys[keyConfig->gbKeys[i]] |= BIT(i);
+     }
+-
+-    // Set "touch" to open the menu if nothing is assigned to the menu
+-    if (!checkKeyAssignedToMenu(keyConfig))
+-        keyConfig->gbKeys[12] = KEY_MENU;
+ }
+ 
+ void controlsParseConfig(const char* line2) {
+@@ -192,7 +177,6 @@ void controlsPrintConfig(FILE* file) {
+ }
+ 
+ int keyConfigChooser_option;
+-bool keyConfigChooser_printMenuWarning = false;
+ 
+ void redrawKeyConfigChooser() {
+     int& option = keyConfigChooser_option;
+@@ -223,8 +207,6 @@ void redrawKeyConfigChooser() {
+     if (selectedKeyConfig != 0) /* can't erase the default */ {
+         iprintf("\n\nPress Y to delete this config.");
+     }
+-    if (keyConfigChooser_printMenuWarning)
+-        iprintf("\n\nNo key is assigned to the menu!");
+ }
+ 
+ void updateKeyConfigChooser() {
+@@ -234,16 +216,8 @@ void updateKeyConfigChooser() {
+     KeyConfig* config = &keyConfigs[selectedKeyConfig];
+ 
+     if (keyJustPressed(KEY_B)) {
+-        // Don't allow exiting if nothing is assigned to opening the menu
+-
+-        if (!checkKeyAssignedToMenu(config)) {
+-            keyConfigChooser_printMenuWarning = true;
+-            redrawKeyConfigChooser();
+-        }
+-        else {
+-            loadKeyConfig();
+-            closeSubMenu();
+-        }
++        loadKeyConfig();
++        closeSubMenu();
+     }
+     else if (keyJustPressed(KEY_X)) {
+         keyConfigs.push_back(KeyConfig(*config));
+@@ -823,8 +797,29 @@ bool keyJustPressed(int key) {
  }
  
  int readKeysLastFrameCounter=0;

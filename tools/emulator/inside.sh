@@ -69,6 +69,13 @@ shoot start
 for step in "$@"; do
     case $step in
         wait:*) sleep "${step#wait:}" ;;
+        tap)
+            eval "$(xdotool getwindowgeometry --shell "$(xdotool getactivewindow)")"
+            xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT - 96)) mousedown 1
+            sleep 0.2
+            xdotool mouseup 1
+            sleep 0.7
+            ;;
         *)
             keys=
             for key in $(echo "$step" | tr + ' '); do keys="$keys $(name "$key")"; done

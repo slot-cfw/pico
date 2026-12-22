@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 if [ $# -lt 1 ] || [ -z "${EMU_CARD:-}" ]; then
-    echo "usage: EMU_CARD=FOLDER run.sh NAME [KEY | KEY+KEY | wait:SECONDS]..."
+    echo "usage: EMU_CARD=FOLDER run.sh NAME [KEY | KEY+KEY | tap | wait:SECONDS]..."
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
