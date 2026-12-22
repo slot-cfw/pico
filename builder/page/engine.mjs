@@ -12,10 +12,15 @@ export async function sha256(bytes) {
   return [...digest].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-export async function inflate(bytes) {
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+export async function unxz(module, packed, size) {
+  const { exports } = await WebAssembly.instantiate(module);
+  const { memory, unxz: run, __heap_base: base } = exports;
+  const from = base.value, to = from + packed.length;
+  const missing = to + size - memory.buffer.byteLength;
+  if (missing > 0) memory.grow(Math.ceil(missing / 65536));
+  new Uint8Array(memory.buffer).set(packed, from);
+  if (run(from, packed.length, to, size) !== size) throw new BuildError("network", "the tools did not download correctly");
+  return new Uint8Array(memory.buffer, to, size);
 }
 
 export function unpack(pack) {
@@ -119,16 +124,25 @@ export function pickWorkers({ hardwareConcurrency = 1, deviceMemory, maxTouchPoi
   return Math.max(1, Math.min(deviceMemory === 4 ? 2 : 4, Math.floor(hardwareConcurrency / 2)));
 }
 
+const ask = (w, message) => new Promise((ok, no) => {
+  w.onmessage = ({ data }) => (data.error ? no(new BuildError(data.reason ?? "build", data.error)) : ok(data.done));
+  w.onerror = (e) => no(new BuildError("build", e.message));
+  w.postMessage(message);
+});
+
+export async function askOnce(worker, message) {
+  try {
+    return await ask(worker, message);
+  } finally {
+    worker.terminate();
+  }
+}
+
 export async function runPlan(plan, files, { workers, spawn, init = {}, onStep }) {
   const phases = toJobs(plan);
   const total = phases.reduce((n, p) => n + p.length, 0);
   const live = new Set();
   let done = 0, failed = false;
-  const ask = (w, message) => new Promise((ok, no) => {
-    w.onmessage = ({ data }) => (data.error ? no(new BuildError("build", data.error)) : ok(data.done));
-    w.onerror = (e) => no(new BuildError("build", e.message));
-    w.postMessage(message);
-  });
   const start = async () => {
     const w = spawn();
     live.add(w);

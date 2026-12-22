@@ -13,7 +13,7 @@ GBA games run in [GBARunner3](https://github.com/Gericom/GBARunner3), with a few
 <div id="gba-builder" aria-live="polite">
   <p data-builder="problem" data-for="failed"></p>
   <button class="btn" type="button" data-builder="make" data-for="ready failed">Make GBARunner3.nds</button>
-  <p data-for="ready">This downloads about 25 MB and can take a few minutes on an older computer.</p>
+  <p data-for="ready">This downloads about 15 MB and can take a few minutes on an older computer.</p>
   <p data-builder="status" data-for="working"></p>
   <progress data-builder="bar" data-for="working" max="100" value="0" aria-label="Progress"></progress>
   <p data-for="working">Keep this page open until it's done.</p>

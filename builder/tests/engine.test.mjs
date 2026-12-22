@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
-import { applyEdit, editsFromPatch, fetchSource, inflate, pickWorkers, runPlan, toJobs, unpack, BuildError } from "../page/engine.mjs";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { applyEdit, editsFromPatch, fetchSource, pickWorkers, runPlan, toJobs, unpack, unxz, BuildError } from "../page/engine.mjs";
 
 const bytes = (s) => new TextEncoder().encode(s);
 const text = (b) => new TextDecoder().decode(b);
@@ -55,9 +56,20 @@ test("packed files come back with their names", () => {
   assert.deepEqual([...files].map(([p, d]) => [p, text(d)]), [["/a", "hi"], ["/b", "you"]]);
 });
 
-test("a file is inflated whether or not the server already did it", async () => {
-  assert.equal(text(await inflate(new Uint8Array(gzipSync("hello")))), "hello");
-  assert.equal(text(await inflate(bytes("hello"))), "hello");
+const decoder = new URL("../../build/gba-tools/out/unxz.wasm", import.meta.url);
+const packed = (b) => new Uint8Array(execFileSync("xz", ["--check=crc32", "-c"], { input: b }));
+
+test("a packed file is restored", { skip: !fs.existsSync(decoder) }, async () => {
+  const module = await WebAssembly.compile(fs.readFileSync(decoder));
+  const plain = new Uint8Array(3000000).map((_, i) => (i * i) >> 7);
+  assert.deepEqual(await unxz(module, packed(plain), plain.length), plain);
+});
+
+test("a damaged packed file is refused", { skip: !fs.existsSync(decoder) }, async () => {
+  const module = await WebAssembly.compile(fs.readFileSync(decoder));
+  const bad = packed(bytes("hello ".repeat(9) + "world"));
+  bad[30] ^= 1;
+  await assert.rejects(unxz(module, bad, 59), (e) => e.reason === "network");
 });
 
 const source = { repos: [{ prefix: "lib/", base: "https://x/lib/" }, { prefix: "", base: "https://x/main/" }], files: [["lib/a b.c", sha("A")], ["m.c", sha("M")]] };

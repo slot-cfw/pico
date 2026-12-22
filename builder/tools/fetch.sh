@@ -13,6 +13,7 @@ get buildscripts $D/buildscripts/archive/refs/tags/devkitARM_r65.tar.gz a.tar.gz
 get general-tools $D/general-tools/archive/refs/tags/v1.4.4.tar.gz a.tar.gz
 get grit $D/grit/archive/refs/tags/v0.9.2.tar.gz a.tar.gz
 get ndstool $D/ndstool/archive/refs/tags/v2.3.1.tar.gz a.tar.gz
+get xz-embedded https://github.com/tukaani-project/xz-embedded/archive/refs/tags/v2024-12-30.tar.gz a.tar.gz
 (cd "$W"; shasum -a 256 -c -) < "$(dirname "$0")/checksums.txt"
 for a in "$W"/dl/*/a.tar.*; do tar -xf "$a" -C "$(dirname "$a")/x"; done
 I=devkitpro/devkitarm@sha256

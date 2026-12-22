@@ -4,10 +4,10 @@ const MESSAGES = {
   network: "The download stopped. Check your internet connection and try again.",
   busy: "GitHub is limiting downloads right now. Wait a while and try again.",
   source: "GBARunner3 on GitHub has changed, so the Builder can't use it.",
-  build: "The build failed. Close other tabs and try again, or use another computer.",
+  build: "The build failed. Update your browser, close other tabs and try again.",
   result: "The finished file isn't right, so it wasn't saved. Try again.",
 };
-const SHARE = { tools: 0.3, source: 0.15, build: 0.55 };
+const SHARE = { tools: 0.25, unpack: 0.05, source: 0.15, build: 0.55 };
 
 const root = document.querySelector("#gba-builder");
 const part = (name) => root.querySelector(`[data-builder="${name}"]`);
@@ -40,29 +40,37 @@ async function download(url, onBytes) {
 
 async function build() {
   const here = new URL("./", import.meta.url);
-  let engine, manifest, got = 0;
-  const packed = {};
+  let engine, manifest, base, pack, json, unxz, got = 0;
   try {
     manifest = await (await fetch(new URL("manifest.json", here), { cache: "no-cache" })).json();
-    const base = new URL(manifest.version + "/", here);
-    engine = await import(new URL("engine.mjs", base));
-    const size = Object.values(manifest.files).reduce((a, b) => a + b, 0);
-    await Promise.all(Object.keys(manifest.files).map(async (name) => {
-      packed[name] = await engine.inflate(await download(new URL(name, base), (n) => {
+    base = new URL(manifest.version + "/", here);
+    const get = async (name) => {
+      const answer = await fetch(new URL(name, base));
+      if (!answer.ok) throw new Error(`${answer.status} ${name}`);
+      return answer;
+    };
+    [engine, unxz, pack, ...json] = await Promise.all([
+      import(new URL("engine.mjs", base)),
+      get("unxz.wasm").then((a) => a.arrayBuffer()).then((b) => WebAssembly.compile(b)),
+      download(new URL("pack.xz", base), (n) => {
         got += n;
-        progress(0, SHARE.tools * Math.min(1, got / size), "Downloading the compiler");
-      }));
-    }));
+        progress(0, SHARE.tools * Math.min(1, got / manifest.packed), "Downloading the compiler");
+      }),
+      ...["plan.json", "edits.json", "source.json"].map((n) => get(n).then((a) => a.json())),
+    ]);
   } catch (e) {
     throw Object.assign(e, { reason: "network" });
   }
-  const base = new URL(manifest.version + "/", here);
-  const json = (name) => JSON.parse(new TextDecoder().decode(packed[name]));
-  const [plan, edits, source] = ["plan.bin", "edits.bin", "source.bin"].map(json);
-  const files = engine.unpack(packed["sysroot.bin"]);
+  const [plan, edits, source] = json;
+  const spawn = () => new Worker(new URL("worker.js", base));
+
+  progress(SHARE.tools, 0, "Unpacking the compiler");
+  const files = new Map(await engine.askOnce(spawn(), { pack, unxz, size: manifest.size }));
+  pack = null;
+  const ready = SHARE.tools + SHARE.unpack;
 
   const fetched = await engine.fetchSource(source, {
-    onStep: (n, all) => progress(SHARE.tools, SHARE.source * n / all, "Downloading GBARunner3"),
+    onStep: (n, all) => progress(ready, SHARE.source * n / all, "Downloading GBARunner3"),
   });
   for (const [path, bytes] of fetched) files.set(path, bytes);
   for (const edit of edits) files.set("/w/" + edit.path, engine.applyEdit(files.get("/w/" + edit.path), edit));
@@ -70,17 +78,17 @@ async function build() {
   let init;
   try {
     init = Object.fromEntries(await Promise.all(engine.TOOLS.map(async (name) =>
-      [name, { script: new URL(`${name}.js`, base).href, module: await WebAssembly.compile(packed[`${name}.bin`]) }])));
+      [name, { script: new URL(`${name}.js`, base).href, module: await WebAssembly.compile(files.get(`${name}.wasm`)) }])));
   } catch (e) {
     throw Object.assign(e, { reason: "build" });
   }
-  for (const name of Object.keys(packed)) delete packed[name];
+  for (const name of engine.TOOLS) files.delete(`${name}.wasm`);
 
   await engine.runPlan(plan, files, {
     init,
     workers: engine.pickWorkers(navigator),
-    spawn: () => new Worker(new URL("worker.js", base)),
-    onStep: (n, all) => progress(SHARE.tools + SHARE.source, SHARE.build * n / all, "Building GBARunner3.nds"),
+    spawn,
+    onStep: (n, all) => progress(ready + SHARE.source, SHARE.build * n / all, "Building GBARunner3.nds"),
   });
   const nds = files.get("/w/code/bootstrap/GBARunner3.nds");
   if (!nds || (await engine.sha256(nds)) !== source.expected) throw Object.assign(new Error("unexpected result"), { reason: "result" });
@@ -118,7 +126,7 @@ make.addEventListener("click", async () => {
 });
 document.addEventListener("visibilitychange", stayAwake);
 
-if (typeof DecompressionStream === "undefined" || typeof WebAssembly === "undefined" || !globalThis.crypto?.subtle) {
+if (typeof Worker === "undefined" || typeof WebAssembly === "undefined" || !globalThis.crypto?.subtle) {
   fail("old");
   make.hidden = true;
 } else show("ready");
