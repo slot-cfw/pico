@@ -1,6 +1,6 @@
 <div align="center">
 
-<img align="top" src=".github/resources/hero.webp" width="100%" alt="slot pico. A bespoke, cart-centric frontend for the DS Pico Flashcart.">
+<img align="top" src=".github/resources/hero.webp" width="100%" alt="slot pico. A bespoke, cartridge-centric frontend for the DS Pico Flashcart.">
 
 </div>
 
@@ -8,7 +8,7 @@
 
 # What is slot pico?
 
-A bespoke, cart-centric frontend for the [DS Pico Flashcart](https://github.com/LNH-team/dspico).
+A bespoke, cartridge-centric frontend for the [DS Pico Flashcart](https://github.com/LNH-team/dspico).
 
 It brings the carts, labels and sounds of [slot](https://github.com/slot-cfw/slot) to a real Nintendo DS.
 

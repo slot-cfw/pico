@@ -10,6 +10,8 @@ You need a DS Pico that already starts Pico Launcher.
 
 If yours isn't set up yet, follow the [DS Pico guide](https://github.com/LNH-team/dspico/blob/HEAD/GUIDE.md) first.
 
+If your SD card is empty, [start here](#starting-from-a-blank-card).
+
 !!! warning "Back up your card"
 
     Please back up your games and saves to your computer before you start.
@@ -33,12 +35,6 @@ If yours isn't set up yet, follow the [DS Pico guide](https://github.com/LNH-tea
     { .step-title role="heading" aria-level="3" }
 
     Unzip and copy everything to the root of the SD Card. 
-
-    Replace any files that are already there.
-
-    !!! warning "On a Mac, choose Merge"
-
-        Hold <kbd>Option</kbd> while you drag the folders over, then pick Merge. Replace deletes everything already in them, including Pico Launcher's files.
 
 5.  Add the GBA files
     { .step-title role="heading" aria-level="3" }
@@ -78,6 +74,17 @@ If yours isn't set up yet, follow the [DS Pico guide](https://github.com/LNH-tea
     Start the DS Pico from your console's menu. You should land on the shelf.
 
 </div>
+
+## Starting from a blank card
+
+Your DS Pico needs its firmware installed before you do this.
+
+1.  Format the card as FAT32. This [formatting guide](https://dsi.cfw.guide/sd-card-setup.html) covers Windows, Mac and Linux.
+2.  Download [Pico Launcher](https://github.com/LNH-team/pico-launcher/releases/latest/download/Pico_Launcher.zip) and unzip it onto the card.
+3.  On the card, rename `LAUNCHER.nds` to `pico-launcher.nds`.
+4.  Download [Pico Loader](https://github.com/LNH-team/pico-loader/releases/latest/download/Pico_Loader_DSPICO.zip) and unzip its files into the `_pico` folder.
+
+Then carry on from step 3 above, "Download the latest release".
 
 ## Uninstalling
 
