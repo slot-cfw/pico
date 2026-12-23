@@ -8,7 +8,7 @@
 
 # What is slot pico?
 
-A bespoke, cart-centric frontend for the DS Pico Flashcart.
+A bespoke, cart-centric frontend for the [DS Pico Flashcart](https://github.com/LNH-team/dspico).
 
 It brings the carts, labels and sounds of [slot](https://github.com/slot-cfw/slot) to a real Nintendo DS.
 
@@ -38,8 +38,6 @@ Head to [pico.slot-cfw.fyi](https://pico.slot-cfw.fyi) to [install it](https://p
 | Nintendo 3DS family    |
 
 I've tested it on a New 2DS XL and a DS Lite.
-
-You also need a [DS Pico](https://github.com/LNH-team/dspico).
 
 ## Does it work with other flashcarts?
 
