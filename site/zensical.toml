@@ -14,6 +14,7 @@ nav = [
   { "Tour" = "tour.md" },
   { "Questions" = "questions.md" },
   { "Credits" = "credits.md" },
+  { "Cart Studio" = "https://studio.slot-cfw.fyi" },
 ]
 
 extra_css = ["assets/slot.css"]
