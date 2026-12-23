@@ -1,4 +1,4 @@
-const REPORT = "https://github.com/slot-cfw/slot-pico/issues";
+const REPORT = "https://github.com/slot-cfw/pico/issues";
 const MESSAGES = {
   old: "This browser is too old for the Builder. Use an up-to-date Chrome, Edge, Firefox or Safari.",
   network: "The download stopped. Check your internet connection and try again.",

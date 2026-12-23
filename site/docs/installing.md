@@ -27,7 +27,7 @@ If yours isn't set up yet, follow the [DS Pico guide](https://github.com/LNH-tea
 3.  Download the latest release
     { .step-title role="heading" aria-level="3" }
 
-    Get the zip from the [latest release](https://github.com/slot-cfw/slot-pico/releases/latest) on GitHub.
+    Get the zip from the [latest release](https://github.com/slot-cfw/pico/releases/latest) on GitHub.
 
 4.  Copy it onto the card
     { .step-title role="heading" aria-level="3" }

@@ -6,7 +6,7 @@ hide:
 
 # Builder tools
 
-The [Builder](builder.md) runs these tools in your browser. They were compiled to WebAssembly with Emscripten 4.0.10, using the [scripts and changes in this repository](https://github.com/slot-cfw/slot-pico/tree/main/builder/tools).
+The [Builder](builder.md) runs these tools in your browser. They were compiled to WebAssembly with Emscripten 4.0.10, using the [scripts and changes in this repository](https://github.com/slot-cfw/pico/tree/main/builder/tools).
 
 | Tool | Source | License |
 |---|---|---|

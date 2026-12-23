@@ -11,7 +11,7 @@ hide:
 1.  Download the latest release
     { .step-title role="heading" aria-level="3" }
 
-    Get the zip from the [latest release](https://github.com/slot-cfw/slot-pico/releases/latest) on GitHub.
+    Get the zip from the [latest release](https://github.com/slot-cfw/pico/releases/latest) on GitHub.
 
 2.  Copy it onto the card
     { .step-title role="heading" aria-level="3" }
