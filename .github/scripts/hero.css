@@ -1,0 +1,12 @@
+.hx{position:relative;overflow:hidden;width:960px;height:600px;border-radius:20px 20px 0 0;background:var(--page)}
+.hx-glow{position:absolute;inset:0;background:radial-gradient(38% 55% at 72% 46%,rgba(255,255,255,.09),transparent 70%)}
+.hx-copy{position:absolute;left:76px;top:182px;z-index:3;color:var(--ink)}
+.hx-name{font-size:102px;font-weight:700;letter-spacing:-.045em;line-height:1}
+.hx-tag{margin-top:22px;font-size:22px;line-height:1.4}
+.hx-device{position:absolute;right:70px;top:44px;--dw:382px;width:var(--dw);z-index:2}
+.hx-device .dv-lid{animation:none}
+.hx-device canvas{image-rendering:auto}
+.hx-bar{position:absolute;left:0;bottom:0;z-index:4;width:1440px;height:58px;zoom:.66667}
+.hx-bar .doc-stage-bar{inset:0}
+.hx-bar .doc-cart{top:0;height:58px}
+.hx-bar .doc-cart img{margin-top:0}

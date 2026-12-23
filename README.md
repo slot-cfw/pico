@@ -1,50 +1,70 @@
-# slot pico
+<div align="center">
 
-A cart carousel for the DS Pico flashcart. It plays DS, GBA, GBC and GB games on a real Nintendo DS, with the carts, labels and sounds of [slot](https://github.com/slot-cfw/slot).
+<img align="top" src=".github/resources/hero.webp" width="100%" alt="slot pico. A bespoke, cart-centric frontend for the DS Pico Flashcart.">
 
-The [tour](site/docs/tour.md) covers the controls.
+</div>
 
-## Building
+---
 
-You need the slot repository next to this one.
+# What is slot pico?
 
-```
-docker run --rm -v "$PWD":/w -w /w/launcher skylyrac/blocksds:slim-latest make
-tests/run.sh
-tests/build_test.sh
-tests/install_test.sh
-cargo test --manifest-path tools/labels/Cargo.toml
-```
+A bespoke, cart-centric frontend for the DS Pico Flashcart.
 
-`labels assets launcher/arm9/data` makes the fonts, table, slots and plain carts again.
+It brings the carts, labels and sounds of [slot](https://github.com/slot-cfw/slot) to a real Nintendo DS.
 
-## Installing
+Has support for DS, GBA, GBC, and GB titles.
 
-The card needs Pico Launcher and Pico Loader Enhanced v1.1.0 in `_pico/`. GBA games also need a BIOS at `_gba/bios.bin`.
+Head to [pico.slot-cfw.fyi](https://pico.slot-cfw.fyi) to [install it](https://pico.slot-cfw.fyi/installing/) or [take the tour](https://pico.slot-cfw.fyi/tour/).
 
-Build the emulators and DS menu first. The steps are in the [patches README](spike/launch-test/README.md).
+---
 
-```
-tools/install.sh /Volumes/CARD
-cargo run --release --manifest-path tools/labels/Cargo.toml -- card /Volumes/CARD
-```
+# What does it look like?
 
-The second command converts labels and downloads box art. Run it again after adding games or labels.
+<p align="center">
+<img src=".github/resources/screenshots/systems.webp" width="32%" alt="Moving between the DS, Game Boy Advance, Game Boy Color and Game Boy shelves">
+<img src=".github/resources/screenshots/insert.webp" width="32%" alt="Pushing Tetris DS into the slot and starting it">
+<img src=".github/resources/screenshots/states.webp" width="32%" alt="Saving and loading a state from the in-game menu">
+</p>
 
-`tools/install.sh /Volumes/CARD --undo` puts Pico Launcher back.
+---
 
-## The site
+# Supported Devices
 
-```
-pip install zensical==0.0.71
-zensical serve -f site/zensical.toml
-site/film/record.sh settings
-```
+| Device                 |
+|------------------------|
+| Nintendo DS            |
+| Nintendo DS Lite       |
+| Nintendo DSi family    |
+| Nintendo 3DS family    |
 
-`record.sh` records the clips with the launcher's own drawing code. Name the ones you want, or none for all of them. It needs `ffmpeg` and a sample card folder, set with `CARD`. Convert the labels in that folder first or the carts will look out of date.
+I've tested it on a New 2DS XL and a DS Lite.
 
-The Builder page comes from [`builder/`](builder/README.md). Pushing `main` publishes the site.
+You also need a [DS Pico](https://github.com/LNH-team/dspico).
 
-## Licenses
+## Does it work with other flashcarts?
 
-`licenses/` covers the other projects whose code is in this repository or quoted in the patches.
+No. It's built for the DS Pico.
+
+## Does this do everything the OG slot does?
+
+No. It has the same UI and sounds but that is where the parity ends.
+
+---
+
+# Who made this possible?
+
+slot pico is built on the shoulders of giants. See the [credits](https://pico.slot-cfw.fyi/credits/).
+
+---
+
+# AI Disclosure
+
+The launcher, the changes to the emulators, and the DS SVGs were put together by Claude.
+
+I reviewed everything that was produced. All documentation is 100% free-range, meatbag prose.
+
+---
+
+# Spread Joy!
+
+If you enjoy using slot pico and feel inclined to pay it forward, go do something nice for someone!
