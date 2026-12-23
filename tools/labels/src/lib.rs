@@ -1,8 +1,11 @@
 mod art;
 mod face;
 mod font;
+mod marks;
 mod picture;
+mod poster;
 mod scene;
+mod table;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,8 +22,6 @@ pub use std::io::Error;
 const LABELS_DIR: &str = "_slot/labels";
 const ART_DIR: &str = "_slot/art";
 const INDEX_FILE: &str = "index.txt";
-const FACE_VERSION: u32 = 3;
-const ART_VERSION: u32 = 1;
 
 #[derive(Default)]
 pub struct Summary {
@@ -113,7 +114,7 @@ impl Card<'_> {
         };
         let entry = index.get(crc);
         let part = |p: &Option<String>| p.clone().unwrap_or_default();
-        let mark = format!("{ART_VERSION}|{}|{}", part(&entry.boxed), part(&entry.logo));
+        let mark = marks::art(&part(&entry.boxed), &part(&entry.logo));
         let expected = entry.boxed.is_some() || entry.logo.is_some();
         if path.is_file() == expected && self.is_current(&key, &mark) {
             return;
@@ -180,8 +181,7 @@ fn read_index(path: &Path) -> BTreeMap<String, String> {
 fn fingerprint(cart: &Cart) -> String {
     let label = cart.label.as_deref().map(stamp).unwrap_or_default();
     let shell = cart.shell.map(|s| s.to_value()).unwrap_or_default();
-    let tags = cart.tags.join(",");
-    format!("{FACE_VERSION}|{}|{label}|{shell}|{tags}", stamp(&cart.rom))
+    marks::face(&stamp(&cart.rom), &label, &shell, &cart.tags)
 }
 
 fn stamp(path: &Path) -> String {
@@ -193,7 +193,7 @@ fn stamp(path: &Path) -> String {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos());
-    format!("{}@{time}", info.len())
+    marks::stamp(info.len(), time)
 }
 
 fn write_safely(path: &Path, data: &[u8]) -> Result<(), Error> {

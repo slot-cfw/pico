@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::picture::Picture;
-use crate::scene::{table_mean, SCALE};
+use crate::table::{table_mean, SCALE};
 use slot_store::{Cart, Platform};
 use slot_ui::{
     cart_backing, cart_face, cart_face_with, cart_interior, gb_shell_of, label_size,
