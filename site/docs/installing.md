@@ -65,7 +65,14 @@ If yours isn't set up yet, follow the [DS Pico guide](https://github.com/LNH-tea
 
         slot pico does not read `.zip` or `.7z` files.
 
-7.  Put the card back and turn it on
+7.  Add cart labels
+    { .step-title role="heading" aria-level="3" }
+
+    Open [Cart Studio](https://studio.slot-cfw.fyi) and choose your SD card. It finds the labels and box art for your games and saves them to the card.
+
+    Do this again whenever you add games.
+
+8.  Put the card back and turn it on
     { .step-title role="heading" aria-level="3" }
 
     Start the DS Pico from your console's menu. You should land on the shelf.
