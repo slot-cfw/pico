@@ -11,7 +11,7 @@ index b930c02..17c26b7 100644
  ASFLAGS	:=	-g $(ARCH)
  LDFLAGS	=	-specs=ds_arm7.specs -g $(ARCH) -Wl,-Map,$(notdir $*).map
 diff --git a/arm9/Makefile b/arm9/Makefile
-index 0dd7e31..b41a2b9 100644
+index 0dd7e31..bee6dd2 100644
 --- a/arm9/Makefile
 +++ b/arm9/Makefile
 @@ -16,9 +16,9 @@ TARGET :=	gameyob
@@ -40,8 +40,9 @@ index 0dd7e31..b41a2b9 100644
  					$(foreach dir,$(GFX),$(CURDIR)/$(dir))
   
 -CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+-CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 +CFILES		:=	canvas.c library.c menu.c request.c statefile.c status.c store.c strip.c
- CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
++CPPFILES	:=	$(filter-out 3in1.cpp,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
  SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 -BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 +BINFILES	:=	menu_small.bin menu_tiny.bin menu_body.bin
@@ -118,10 +119,18 @@ index 0000000..4f6424b
 +
 +void slotMenuOpen();
 diff --git a/arm9/source/console.cpp b/arm9/source/console.cpp
-index 1a766d8..ad01928 100644
+index 1a766d8..44e15be 100644
 --- a/arm9/source/console.cpp
 +++ b/arm9/source/console.cpp
-@@ -71,8 +71,6 @@ void suspendFunc(int value) {
+@@ -12,7 +12,6 @@
+ #include "gbgfx.h"
+ #include "gbs.h"
+ #include "common.h"
+-#include "3in1.h"
+ 
+ 
+ void printVersionInfo(); // Defined in version.cpp
+@@ -71,8 +70,6 @@ void suspendFunc(int value) {
          printMenuMessage("Saving SRAM...");
          saveGame();
      }
@@ -130,7 +139,7 @@ index 1a766d8..ad01928 100644
      printMessage[0] = '\0';
      closeMenu();
      selectRom();
-@@ -115,7 +113,7 @@ void consoleOutputFunc(int value) {
+@@ -115,7 +112,7 @@ void consoleOutputFunc(int value) {
      }
  }
  void returnToLauncherFunc(int value) {
@@ -139,7 +148,7 @@ index 1a766d8..ad01928 100644
  }
  
  void nifiEnableFunc(int value) {
-@@ -167,7 +165,6 @@ void stateSelectFunc(int value) {
+@@ -167,7 +164,6 @@ void stateSelectFunc(int value) {
  void stateSaveFunc(int value) {
      printMenuMessage("Saving state...");
      muteSND();
@@ -147,7 +156,7 @@ index 1a766d8..ad01928 100644
      if (!isGameboyPaused())
          unmuteSND();
      printMenuMessage("State saved.");
-@@ -470,6 +467,13 @@ void closeMenu() {
+@@ -470,6 +466,13 @@ void closeMenu() {
      unpauseGameboy();
  }
  
@@ -161,7 +170,7 @@ index 1a766d8..ad01928 100644
  bool isMenuOn() {
      return menuOn;
  }
-@@ -782,7 +786,8 @@ void enableConsoleBacklight() {
+@@ -782,7 +785,8 @@ void enableConsoleBacklight() {
  
  // 2 frames delay
  void setupScaledScreens2() {
@@ -171,7 +180,7 @@ index 1a766d8..ad01928 100644
      REG_DISPCNT_SUB |= 1<<16; // Enable sub display
      if (gameScreen == 0)
          lcdMainOnBottom();
-@@ -791,6 +796,7 @@ void setupScaledScreens2() {
+@@ -791,6 +795,7 @@ void setupScaledScreens2() {
      powerOn(backlights[gameScreen]);
  
      refreshScaleMode();
@@ -179,7 +188,7 @@ index 1a766d8..ad01928 100644
  }
  
  // 1 frame delay
-@@ -798,8 +804,7 @@ void setupScaledScreens1() {
+@@ -798,8 +803,7 @@ void setupScaledScreens1() {
      powerOff(backlights[!gameScreen]);
  
      if (!singleScreenMode) {
@@ -189,7 +198,7 @@ index 1a766d8..ad01928 100644
      }
  
      // By next vblank, the scaled image will be ready.
-@@ -849,7 +854,9 @@ void setupUnscaledScreens() {
+@@ -849,7 +853,9 @@ void setupUnscaledScreens() {
  
          if (!(fpsOutput || timeOutput || consoleDebugOutput || isMenuOn() || isFileChooserOn())) {
              screensToSet[!gameScreen] = false;
@@ -200,6 +209,22 @@ index 1a766d8..ad01928 100644
          }
          else {
              screensToSet[!gameScreen] = true;
+@@ -962,15 +968,8 @@ int checkRumble() {
+ 
+     sysSetCartOwner(BUS_OWNER_ARM9);
+ 
+-    OpenNorWrite();
+-    uint32 rumbleID = ReadNorFlashID();
+-    CloseNorWrite();
+-
+-
+     if (isRumbleInserted())
+         return 1; //Warioware / Official rumble found.
+-    else if (rumbleID != 0)
+-        return 2; //3in1 found
+     else
+         return 0; //No rumble found
+ }
 diff --git a/arm9/source/gameboy.cpp b/arm9/source/gameboy.cpp
 index 42a9d81..0135545 100644
 --- a/arm9/source/gameboy.cpp
@@ -642,6 +667,24 @@ index 5c8bbbb..965a86c 100644
      swiWaitForVBlank();
      swiWaitForVBlank();
      // initGFX is called in initializeGameboy, but I also call it from here to
+diff --git a/arm9/source/mmu.cpp b/arm9/source/mmu.cpp
+index d2e6853..07923b6 100644
+--- a/arm9/source/mmu.cpp
++++ b/arm9/source/mmu.cpp
+@@ -1064,13 +1064,4 @@ void doRumble(bool rumbleVal)
+     {
+         setRumble(rumbleVal);
+     }
+-    else if (rumbleInserted == 2)
+-    {
+-        GBA_BUS[0x1FE0000/2] = 0xd200;
+-        GBA_BUS[0x0000000/2] = 0x1500;
+-        GBA_BUS[0x0020000/2] = 0xd200;
+-        GBA_BUS[0x0040000/2] = 0x1500;
+-        GBA_BUS[0x1E20000/2] = rumbleVal ? (0xF0 + rumbleStrength) : 0x08;
+-        GBA_BUS[0x1FC0000/2] = 0x1500;
+-    }
+ }
 diff --git a/arm9/source/slotmenu.cpp b/arm9/source/slotmenu.cpp
 new file mode 100644
 index 0000000..4b4aa4b

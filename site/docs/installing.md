@@ -36,6 +36,10 @@ If yours isn't set up yet, follow the [DS Pico guide](https://github.com/LNH-tea
 
     Replace any files that are already there.
 
+    !!! warning "On a Mac, choose Merge"
+
+        Hold <kbd>Option</kbd> while you drag the folders over, then pick Merge. Replace deletes everything already in them, including Pico Launcher's files.
+
 5.  Add the GBA files
     { .step-title role="heading" aria-level="3" }
 

@@ -22,6 +22,10 @@ hide:
 
         Leave `pico-launcher.nds` alone. It's already the original Pico Launcher.
 
+    !!! warning "On a Mac, choose Merge"
+
+        Hold <kbd>Option</kbd> while you drag the folders over, then pick Merge. Replace deletes everything already in them, including your save states and settings.
+
 3.  Update the GBA files
     { .step-title role="heading" aria-level="3" }
 

@@ -33,6 +33,14 @@ From DSInGameMenu, copy `picoLoader7.bin` to `_slot/menu/`, and `picoLoader9_DSP
 
 If the version of `screens.bin` changes, build and install the launcher, GameYob and DSInGameMenu together.
 
+## Making a release
+
+```
+tools/release.sh v0.1.0
+```
+
+This makes `build/release/slot-pico-v0.1.0.zip` from `launcher/launcher.nds`, `sdcard/_slot` and Pico Loader Enhanced v1.1.0. It leaves GBARunner3 out.
+
 ## Shelved
 
 `patches/usb.patch` was a try at installing builds over USB, for the `mass-storage` example in `LNH-team/dspico-usb-examples` `651084b`. It connected twice on a New 2DS XL, then stopped connecting.
