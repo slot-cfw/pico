@@ -1,7 +1,7 @@
 [project]
 site_url = "https://pico.slot-cfw.fyi/"
 site_name = "slot. pico"
-site_description = "A bespoke, cart-centric frontend for the DS Pico Flashcart."
+site_description = "A bespoke, cartridge-centric frontend for the DS Pico Flashcart."
 repo_url = "https://github.com/slot-cfw/pico"
 repo_name = "slot-cfw/pico"
 docs_dir = "docs"
