@@ -9,7 +9,7 @@ hide:
 
 ### Browse the Shelf { #browse data-clip="browse" }
 
-<kbd>Left</kbd> and <kbd>Right</kbd> flip through your games.<br>The top screen shows the box and logo.
+<kbd>Left</kbd> and <kbd>Right</kbd> cycles carousel.
 
 ### Switch Systems { #systems data-clip="systems" }
 
@@ -17,24 +17,20 @@ hide:
 
 ### Insert and Play { #insert data-clip="insert" }
 
-Press <kbd>A</kbd>, or tap the cart.<br>Listen for the click.
-
-### DS Cards { #insert-ds data-clip="insert-ds" }
-
-DS cards go in the slot on the top screen.
+Press <kbd>A</kbd>, or tap the cart.
 
 ### Ejecting a Game { #eject data-clip="eject" }
 
 Hold <kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd> to go back to the shelf.
 
+### Settings { #settings data-clip="settings" }
+
+Press <kbd>START</kbd> on the shelf.<br>Turn on NDS States here to use save states in DS games.
+
 ### The In-Game Menu { #menu data-clip="menu" }
 
-<kbd>L</kbd> + <kbd>R</kbd> + <kbd>X</kbd> pauses a DS, GBC or GB game and opens the menu.
+<kbd>L</kbd> + <kbd>R</kbd> + <kbd>X</kbd> opens the menu.
 
 ### Save States { #save-states data-clip="states" }
 
-GBC and GB games get four slots each. <kbd>A</kbd> saves and <kbd>X</kbd> loads.<br>DS games can have them too, from Experimental Settings.
-
-### Settings { #settings data-clip="settings" }
-
-Press <kbd>START</kbd> on the shelf.<br>You can open Pico Launcher from here too.
+Each game gets four slots.<br><kbd>A</kbd> saves and <kbd>X</kbd> loads.

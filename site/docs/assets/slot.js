@@ -108,6 +108,7 @@
 (function(){
   "use strict";
 
+  var here = document.currentScript && document.currentScript.src;
   var cart = document.querySelector(".doc-cart");
   if (!cart) return;
 
@@ -116,43 +117,68 @@
   var screens = [".md-header", ".md-container"].map(function(s){ return document.querySelector(s); }).filter(Boolean);
   var img     = cart.querySelector("img");
 
-  var BAR = 58, SEAT_GAP = 0, SEATED_W = 240, SHELF_W = 360;
-  var CATCH_IN = 0.42, CATCH_OUT = 0.62, CREEP = 0.03;
-  var TRAVEL_MS = 450, INSERT_HOLD_MS = 280, EJECT_HOLD_MS = 350, POWER_ON_MS = 220, POWER_OFF_MS = 160, FOOTER_SLIDE_MS = POWER_ON_MS;
+  var BAR = 58, SEATED_W = 133, SHELF_W = 200, PRESS = 10;
+  var PRESS_MS = 250, LATCH_MS = 780, SPRING_MS = 300;
+  var PUSH_MS = 320, PUSHED_MS = 440, SETTLE_MS = 90;
+  var INSERT_HOLD_MS = 280, POWER_ON_MS = 220, POWER_OFF_MS = 160, FOOTER_SLIDE_MS = POWER_ON_MS;
+  var INSERT_LEAD_MS = 541, EJECT_LEAD_MS = 11, LATE_MS = 60;
   var LINE_PX = 2, DOT_T = 0.12, OVERSHOOT = 0.6, SCROLL_MS = 300;
 
   var stage = null, free = null, barTop = 0, busy = false, rects = [];
 
+  var audio = null, sounds = {};
+
+  function loadSounds(){
+    var Context = window.AudioContext || window.webkitAudioContext;
+    if (!here || !Context) return;
+    if (!audio) {
+      try { audio = new Context(); } catch (e) { return; }
+      ["ds-insert", "ds-eject"].forEach(function(name){
+        sounds[name] = fetch(new URL(name + ".wav", here)).then(function(r){
+          if (!r.ok) throw new Error(name);
+          return r.arrayBuffer();
+        }).then(function(data){
+          return new Promise(function(done, failed){ audio.decodeAudioData(data, done, failed); });
+        }).catch(function(){ return null; });
+      });
+    }
+    if (audio.state !== "running") audio.resume().catch(function(){});
+  }
+
+  function sound(name, delay){
+    if (!sounds[name]) return;
+    var due = performance.now() + (reduced ? 0 : delay);
+    sounds[name].then(function(buffer){
+      var left = due - performance.now();
+      if (!buffer || left < -LATE_MS && !reduced) return;
+      var source = audio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audio.destination);
+      source.start(audio.currentTime + Math.max(0, left) / 1000);
+    });
+  }
+
   function ease(u){ return u * u * u * (u * (u * 6 - 15) + 10); }
 
-  function travel(seat, c){
-    if (seat < CATCH_IN) return c * ease(seat / CATCH_IN);
-    if (seat < CATCH_OUT) return c + CREEP * (seat - CATCH_IN) / (CATCH_OUT - CATCH_IN);
-    var caught = c + CREEP;
-    return caught + (1 - caught) * ease((seat - CATCH_OUT) / (1 - CATCH_OUT));
-  }
+  function easeOut(u){ var left = 1 - u; return 1 - left * left * left; }
+
+  function mix(a, b, t){ return a + (b - a) * t; }
 
   function tall(w){ return w * img.naturalHeight / img.naturalWidth; }
 
-  function cartAt(seat){
-    var w0 = Math.min(SHELF_W, innerWidth * 0.8), h0 = tall(w0);
-    var sh = tall(SEATED_W);
-    var foot0 = Math.min((barTop + BAR) / 2 + h0 / 2, barTop - 8);
-    var seated = barTop + SEAT_GAP + sh;
-    var c = (barTop - foot0) / (seated - foot0);
-    var t = travel(seat, c);
-    var k = Math.min(t / c, 1);
-    var w = w0 + (SEATED_W - w0) * k;
-    var foot = foot0 + (seated - foot0) * t;
-    return { left:innerWidth / 2 - w / 2, top:foot - tall(w), width:w };
-  }
+  function shelfWidth(){ return Math.min(SHELF_W, innerWidth * 0.8); }
 
-  function place(seat){
-    var p = cartAt(seat);
-    free.style.left = p.left + "px";
-    free.style.top = p.top + "px";
-    free.style.width = p.width + "px";
-    var under = p.top + tall(p.width) - (barTop + BAR);
+  function parked(){ return Math.min((barTop + BAR) / 2 + tall(shelfWidth()) / 2, barTop - 8); }
+
+  function seated(){ return barTop + tall(SEATED_W); }
+
+  function place(foot){
+    var from = parked();
+    var w = mix(shelfWidth(), SEATED_W, Math.max(0, Math.min((foot - from) / (barTop - from), 1)));
+    free.style.left = innerWidth / 2 - w / 2 + "px";
+    free.style.top = foot - tall(w) + "px";
+    free.style.width = w + "px";
+    var under = foot - (barTop + BAR);
     free.style.clipPath = under > 0 ? "inset(0 0 " + under + "px 0)" : "";
   }
 
@@ -233,21 +259,25 @@
   function eject(){
     if (busy || stage) return;
     busy = true;
+    loadSounds();
     scrollBarDown().then(function(){
       barTop = cart.parentNode.getBoundingClientRect().top;
+      var lean = img.getBoundingClientRect().top - barTop;
       build();
-      place(1);
+      place(seated() + lean);
       cart.style.visibility = "hidden";
       root.classList.add("docs-dark");
       measure();
       var since = performance.now();
-      return run(POWER_OFF_MS, function(p){ power(1 - p); }).then(function(){
+      sound("ds-eject", PRESS_MS - EJECT_LEAD_MS);
+      var press = run(PRESS_MS, function(p){ place(seated() + mix(lean, PRESS, ease(p))); });
+      var off = run(POWER_OFF_MS, function(p){ power(1 - p); }).then(function(){
         root.classList.add("docs-off");
         screens.forEach(function(el){ el.inert = true; });
-        return hold(since, EJECT_HOLD_MS);
       });
+      return Promise.all([press, off]).then(function(){ return hold(since, LATCH_MS); });
     }).then(function(){
-      return run(TRAVEL_MS, function(p){ place(1 - p); });
+      return run(SPRING_MS, function(p){ place(mix(seated() + PRESS, parked(), easeOut(p))); });
     }).then(function(){
       free.classList.add("is-parked");
       free.focus({ preventScroll:true });
@@ -258,11 +288,17 @@
   function insert(){
     if (busy || !stage) return;
     busy = true;
+    loadSounds();
+    sound("ds-insert", PUSH_MS + PUSHED_MS + SETTLE_MS - INSERT_LEAD_MS);
     free.classList.remove("is-parked");
     screens.forEach(function(el){ el.style.opacity = "0"; });
     root.classList.remove("docs-off");
     window.scrollTo({ top:0, behavior:"instant" });
-    run(TRAVEL_MS, function(p){ place(p); }).then(function(){
+    run(PUSH_MS, function(p){ place(mix(parked(), seated() + PRESS, p * p)); }).then(function(){
+      return hold(performance.now(), PUSHED_MS);
+    }).then(function(){
+      return run(SETTLE_MS, function(p){ place(seated() + PRESS * (1 - p) * (1 - p)); });
+    }).then(function(){
       return hold(performance.now(), INSERT_HOLD_MS);
     }).then(function(){
       measure();
@@ -292,7 +328,7 @@
     if (!stage || busy) return;
     barTop = Math.min(barTop, innerHeight - BAR);
     stage.querySelectorAll(".doc-stage-bar, .doc-stage-front").forEach(function(el){ el.style.top = barTop + "px"; });
-    place(0);
+    place(parked());
   });
   cart.addEventListener("click", eject);
   document.addEventListener("keydown", function(e){

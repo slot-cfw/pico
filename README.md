@@ -2,7 +2,7 @@
 
 A cart carousel for the DS Pico flashcart. It plays DS, GBA, GBC and GB games on a real Nintendo DS, with the carts, labels and sounds of [slot](https://github.com/slot-cfw/slot).
 
-The [user guide](site/docs/guide/controls.md) covers the controls, settings and what goes where on the card.
+The [tour](site/docs/tour.md) covers the controls.
 
 ## Building
 

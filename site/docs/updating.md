@@ -25,8 +25,6 @@ hide:
 3.  Update the GBA files
     { .step-title role="heading" aria-level="3" }
 
-    If the release notes say GBARunner3 changed, make a new one with the [Builder](builder.md) and replace the one in `_slot/`.
+    If the release notes say GBARunner3 changed, make a new one with the [GBARunner3 Builder](builder.md) and replace the one in `_slot/`.
 
 </div>
-
-Updating doesn't touch your games, saves, save states, labels or settings.

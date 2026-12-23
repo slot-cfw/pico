@@ -12,8 +12,8 @@ hide:
 
 <div class="keys" markdown>
 
-Carts, slots and sounds
-:   From [slot](https://slot-cfw.fyi), with skeuomorphic art by [Markus](https://github.com/MarkusMaribu)
+Skeuomorphic UI
+: [Markus](https://github.com/MarkusMaribu)
 
 </div>
 
@@ -50,6 +50,6 @@ Typeface
 
 </div>
 
-<p class="credits-fine">Nintendo DS and Game Boy are trademarks of Nintendo. slot pico is not affiliated with Nintendo.</p>
+<p class="credits-fine">Nintendo DS and Game Boy are trademarks of Nintendo.<br><br>slot is not affiliated with Nintendo.</p>
 
 </div>

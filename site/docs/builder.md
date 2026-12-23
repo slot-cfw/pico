@@ -4,9 +4,11 @@ hide:
   - toc
 ---
 
-# Builder
+# GBARunner3 Builder
 
-GBA games need [GBARunner3](https://github.com/Gericom/GBARunner3), changed so that ejecting takes you back to the shelf. It has no license that lets me share a copy, so this page makes one in your browser.
+slot pico needs patches applied to [GBARunner3](https://github.com/Gericom/GBARunner3) so that ejecting takes you back to the shelf. 
+
+Since it has no license, I cannot provide a prebuilt `.nds` file.
 
 <link rel="stylesheet" href="assets/builder/builder.css">
 
@@ -26,4 +28,4 @@ GBA games need [GBARunner3](https://github.com/Gericom/GBARunner3), changed so t
 
 You also need your own GBA BIOS at `_gba/bios.bin`. See [Installing](installing.md) for the rest.
 
-[Licenses and source](builder-tools.md) for the tools this page runs.
+A complete list of tools and their licenses this builder users can be found [here](builder-tools.md).

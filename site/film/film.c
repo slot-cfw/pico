@@ -4,7 +4,7 @@
 #include "skin.h"
 
 #define DARKEST 16
-#define LARGE_W 214
+#define RESULT_FRAMES 30
 #define FRAME_PIXELS (SCREEN_W * SCREEN_H * 2)
 
 typedef enum
@@ -65,35 +65,15 @@ static void draw_shelf(void)
 {
     while (face_cache_load_next(&cache, &carousel) || art_cache_load(&cache, &carousel))
         ;
-    draw_carousel_top(&top, &theme, &carousel, &status);
+    if (carousel.slide == 0)
+        draw_carousel_top(&top, &theme, &carousel, &status);
     draw_carousel_bottom(&bottom, &theme, &carousel, &status);
 }
 
-static uint16_t enlarged(int x, int y)
+static void draw_game(void)
 {
-    int left = (SCREEN_W - LARGE_W) / 2;
-    if (x < left || x >= left + LARGE_W)
-        return 0;
-    int sum[3] = { 0 };
-    for (int i = 0; i < 4; i++)
-    {
-        int from_x = 48 + ((x - left) * 160 * 4 / LARGE_W + (i & 1)) / 4;
-        int from_y = 24 + (y * 3 + (i >> 1)) / 4;
-        uint16_t pixel = playing[from_y * SCREEN_W + (from_x > 207 ? 207 : from_x)];
-        for (int part = 0; part < 3; part++)
-            sum[part] += pixel >> part * 5 & 31;
-    }
-    return sum[0] / 4 | sum[1] / 4 << 5 | sum[2] / 4 << 10;
-}
-
-static void draw_game(bool dim)
-{
-    bool large = carousel.system == SYSTEM_GB || carousel.system == SYSTEM_GBC;
     for (int i = 0; i < FRAME_PIXELS; i++)
-    {
-        uint16_t pixel = !large ? playing[i] : i < SCREEN_W * SCREEN_H ? enlarged(i % SCREEN_W, i / SCREEN_W) : 0;
-        frame[i] = OPAQUE | (dim ? pixel >> 1 & 0x3def : pixel);
-    }
+        frame[i] = OPAQUE | playing[i];
 }
 
 static void run_shelf(int frames)
@@ -128,22 +108,16 @@ static void load(void)
 
 static void enter_game(void)
 {
-    draw_game(false);
+    draw_game();
     draw_strip(strip, &theme, carousel_game(&carousel, 0));
     place = IN_GAME;
 }
 
 static void insert(void)
 {
+    CHECK(carousel.system == SYSTEM_NDS);
     run_motion(MOTION_INSERT);
-    if (carousel.system == SYSTEM_NDS)
-        load();
-    else
-    {
-        darken();
-        show(20);
-        darkness = 0;
-    }
+    load();
     enter_game();
 }
 
@@ -163,7 +137,7 @@ static void open_menu(void)
     memcpy(menu.slots, slots, sizeof(slots));
     menu.status = status;
     menu.released = true;
-    draw_game(true);
+    draw_game();
     draw_menu(&bottom, &skin, &menu, NULL);
     place = IN_MENU;
 }
@@ -178,10 +152,16 @@ static unsigned menu_key(const char *name)
     return 0;
 }
 
-static void notice(const char *title)
+static void run_state(const char *title, const char *result)
 {
-    draw_notice(&bottom, &skin, title, "Do not turn the console off.");
-    show(24);
+    memset(bottom.pixels, 0, sizeof(frame) / 2);
+    for (int percent = 0; percent <= 100; percent++)
+    {
+        draw_progress(&top, &skin, title, percent);
+        show(1);
+    }
+    draw_notice(&top, &skin, result, "");
+    show(RESULT_FRAMES);
 }
 
 static void press_menu(const char *name)
@@ -189,12 +169,14 @@ static void press_menu(const char *name)
     menu_action_t action = menu_keys(&menu, 0, menu_key(name));
     if (action == MENU_SAVE)
     {
-        notice("SAVING");
+        run_state("SAVING", "STATE SAVED");
         menu.slots[menu.slot] = (menu_slot_t){ true, true, 26, 12, 22, 14, 5, picture };
     }
+    if (action == MENU_LOAD)
+        run_state("LOADING", "STATE LOADED");
     if (action == MENU_SAVE || action == MENU_LOAD || action == MENU_RESUME)
     {
-        draw_game(false);
+        draw_game();
         place = IN_GAME;
     }
     else if (action == MENU_QUIT)

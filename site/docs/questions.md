@@ -14,21 +14,19 @@ It's made for the DS, DS Lite, DSi and 3DS family. I've tested it on a New 2DS X
 
 No. It's built for the DS Pico.
 
-## Is this the same as slot?
+## Does this do everything the OG slot does?
 
-It has the same look, carts and sounds. [slot](https://slot-cfw.fyi) runs on the Anbernic RG SP and does a lot more, like link play, shaders and rewind.
+No. It has the same UI and sounds but that is where the parity ends.
 
 ## Why do I have to build the GBA emulator?
 
-GBARunner3 has no license that lets me share it. The [Builder](builder.md) makes your copy for you.
+GBARunner3 has no license so I cannot distribute a build with my changes. 
+
+The [GBARunner3 Builder](builder.md) will apply the changes and build right in the browser.
 
 ## Can I still use Pico Launcher?
 
 Yes. Press <kbd>START</kbd> on the shelf and pick Open Pico Launcher.
-
-## Are my saves safe?
-
-slot pico [backs up a game's save](guide/playing.md#save-backups) before every launch. SD cards still fail, so copy `Games/` to your computer once in a while.
 
 ## Will GBA games get a menu and save states?
 
