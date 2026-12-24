@@ -175,17 +175,18 @@ const clean = (cwd, path) => new URL("file://" + (path.startsWith("/") ? path : 
 const parent = (path) => path.slice(0, path.lastIndexOf("/"));
 
 async function runTool({ factory, module }, step, files) {
-  let text = "", errors = "";
-  const tool = await factory({
+  let text = "", errors = "", stop;
+  const stopped = new Promise((_, no) => { stop = no; });
+  const tool = await Promise.race([stopped, factory({
     noInitialRun: true,
     thisProgram: step.tool,
     print: (s) => { text += s + "\n"; },
     printErr: (s) => { errors += s + "\n"; },
     instantiateWasm(imports, ok) {
-      WebAssembly.instantiate(module, imports).then((instance) => ok(instance, module));
+      WebAssembly.instantiate(module, imports).then((instance) => ok(instance, module)).catch(stop);
       return {};
     },
-  });
+  })]);
   const { FS } = tool;
   const made = new Set(["", "/", "/tmp"]);
   const mkdir = (dir) => {

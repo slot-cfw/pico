@@ -23,7 +23,10 @@ const progress = (from, share, label) => {
 };
 
 async function stayAwake() {
-  if (building && document.visibilityState === "visible") lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  if (!building || document.visibilityState !== "visible") return;
+  const fresh = await navigator.wakeLock?.request("screen").catch(() => null);
+  if (building && (!lock || lock.released)) lock = fresh;
+  else fresh?.release();
 }
 
 async function download(url, onBytes) {

@@ -26,7 +26,7 @@ GBARunner3 has no license, so don't commit a normal patch. It would include GBAR
 ## Testing
 
 ```
-node --test builder/tests/engine.test.mjs
+node --test builder/tests/*.test.mjs
 node builder/tests/try.mjs site/public none 60 BROWSER URL
 ```
 

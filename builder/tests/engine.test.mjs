@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { applyEdit, editsFromPatch, fetchSource, pickWorkers, runPlan, toJobs, unpack, unxz, BuildError } from "../page/engine.mjs";
+import { applyEdit, editsFromPatch, fetchSource, pickWorkers, runJob, runPlan, toJobs, unpack, unxz, BuildError } from "../page/engine.mjs";
 import { strip } from "../edits.mjs";
 
 const bytes = (s) => new TextEncoder().encode(s);
@@ -161,4 +161,14 @@ test("phones and small computers get fewer workers", () => {
   assert.equal(pickWorkers({ hardwareConcurrency: 8, deviceMemory: 2 }), 1);
   assert.equal(pickWorkers({ hardwareConcurrency: 6, maxTouchPoints: 5 }), 1);
   assert.equal(pickWorkers({}), 1);
+});
+
+test("a tool that cannot start is reported", { timeout: 5000 }, async (t) => {
+  t.mock.method(WebAssembly, "instantiate", async () => { throw new RangeError("out of memory"); });
+  const factory = ({ instantiateWasm }) => new Promise((ok) => instantiateWasm({}, () => ok({})));
+  const job = [{ tool: "ar", args: [], cwd: "/w", out: [] }];
+  await assert.rejects(Promise.race([
+    runJob({ ar: { factory, module: null } }, job, new Map()),
+    new Promise((ok) => setTimeout(ok, 1000)),
+  ]), /out of memory/);
 });
