@@ -7,6 +7,7 @@ on:
       - 'site/**'
       - 'builder/**'
       - 'spike/launch-test/patches/gbarunner3-exit.edits'
+      - 'licenses/pico-loader.txt'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -65,7 +66,7 @@ jobs:
           name: gba-tools
           path: build/gba-tools/out
 
-      - run: node --test builder/tests/engine.test.mjs
+      - run: node --test builder/tests/*.test.mjs
 
       - run: node builder/bundle.mjs build/gba-tools/out site/docs
 

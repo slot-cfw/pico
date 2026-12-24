@@ -1,0 +1,61 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: core and builder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - run: sh tests/run.sh
+        env:
+          CC: clang
+
+      - run: sh tests/install_test.sh
+
+      - run: node --test builder/tests/*.test.mjs
+
+  launcher:
+    name: launcher
+    runs-on: ubuntu-latest
+    container: skylyrac/blocksds:slim-v2.0.2
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: make -C launcher
+
+      - run: sh tests/build_test.sh
+
+  labels:
+    name: label tool
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: slot-pico
+
+      - uses: actions/checkout@v7
+        with:
+          repository: slot-cfw/slot
+          path: slot
+
+      - run: rustup toolchain install 1.96 --profile minimal
+
+      - run: cargo +1.96 test --locked --manifest-path slot-pico/tools/labels/Cargo.toml

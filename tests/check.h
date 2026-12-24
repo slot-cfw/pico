@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __linux__
+#define st_mtimespec st_mtim
+#endif
+
 #define CHECK(condition)                                                      \
     do                                                                        \
     {                                                                         \
