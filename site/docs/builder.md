@@ -28,4 +28,4 @@ Since it has no license, I cannot provide a prebuilt `.nds` file.
 
 You also need your own GBA BIOS at `_gba/bios.bin`. See [Installing](installing.md) for the rest.
 
-A complete list of tools and their licenses this builder users can be found [here](builder-tools.md).
+A complete list of tools and their licenses this builder uses can be found [here](builder-tools.md).

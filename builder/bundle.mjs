@@ -33,6 +33,5 @@ fs.writeFileSync(path.join(assets, "manifest.json"), JSON.stringify({ version, p
 fs.cpSync(path.join(toolsDir, "licenses"), path.join(assets, "licenses"), { recursive: true });
 fs.copyFileSync(path.join(here, "../licenses/pico-loader.txt"), path.join(assets, "licenses/pico-loader.txt"));
 for (const name of ["main.mjs", "builder.css"]) fs.copyFileSync(path.join(here, "page", name), path.join(assets, name));
-for (const name of ["builder.md", "builder-tools.md"]) fs.copyFileSync(path.join(here, "page", name), path.join(out, name));
 const total = Object.values(files).reduce((a, b) => a + b.length, 0);
 console.log(version, (total / 1e6).toFixed(1), "MB");
