@@ -3191,7 +3191,7 @@ index 01ac012..e010491 100644
          resident->saveStates.stateRuns, RTS_STATE_MAX_FILE_RUNS, &resident->saveStates.stateRunCount);
  }
 diff --git a/source/savestates/resident/saveState.c b/source/savestates/resident/saveState.c
-index 13ed57e..0fab4ab 100644
+index 13ed57e..2215bad 100644
 --- a/source/savestates/resident/saveState.c
 +++ b/source/savestates/resident/saveState.c
 @@ -11,8 +11,7 @@
@@ -3257,7 +3257,7 @@ index 13ed57e..0fab4ab 100644
  
  static u32 sSaveFrames;
  static u32 sLoadFrames;
-+static u32 sLeaveFrames;
++static u16 sLeaveFrames;
  /// @brief EXMEMCNT as the game had it, before the card lock was taken.
  static u16 sGameExmemcnt;
  /// @brief First sector of the slot of the current save or load.
@@ -3599,18 +3599,15 @@ index 13ed57e..0fab4ab 100644
      if (sSaveFrames == 0 && sLoadFrames == 0)
          return false;
  
-@@ -1207,15 +1350,22 @@ bool saveStates_beforeMenu(void)
+@@ -1207,18 +1350,24 @@ bool saveStates_beforeMenu(void)
  void saveStates_afterMenu(bool arm7Paused)
  {
      resident_header.saveStates.menuArm7Paused = false;
 +    u32 request = resident_header.saveStates.menuRequest;
-+    bool leave = arm7Paused && (request == RTS_MENU_REQUEST_RESET || request == RTS_MENU_REQUEST_QUIT);
++    bool leave = arm7Paused && (request == RTS_MENU_REQUEST_QUIT ||
++        (request == RTS_MENU_REQUEST_RESET && writeRequest(RTS_REQUEST_RESTART0, RTS_REQUEST_RESTART1)));
 +    if (leave)
-+    {
 +        sLeaveFrames = RTS_LEAVE_FRAMES;
-+        if (request == RTS_MENU_REQUEST_RESET)
-+            writeRequest(RTS_REQUEST_RESTART0, RTS_REQUEST_RESTART1);
-+    }
      if (arm7Paused)
      {
          // The messages between the processors stayed in their FIFOs: none are sent again.
@@ -3624,6 +3621,11 @@ index 13ed57e..0fab4ab 100644
      resident_header.saveStates.menuRequest = RTS_MENU_REQUEST_NONE;
      if (request == RTS_MENU_REQUEST_SAVE)
          sSaveFrames = RTS_RETRY_FRAMES;
+     else if (request == RTS_MENU_REQUEST_LOAD)
+         sLoadFrames = RTS_RETRY_FRAMES;
++    else if (request == RTS_MENU_REQUEST_RESET && !leave)
++        flashResult(RTS_SCREEN_SAVE_FAILED, RTS_COLOR_FAIL, 0, true);
+ }
 diff --git a/source/savestates/resident7/resident7.c b/source/savestates/resident7/resident7.c
 index f432c0e..77202cc 100644
 --- a/source/savestates/resident7/resident7.c

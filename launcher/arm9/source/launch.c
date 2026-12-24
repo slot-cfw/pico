@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,7 @@
 #define LOADER9_VRAM ((u16 *)0x06800000)
 #define LOADER7_VRAM ((u16 *)0x06840000)
 #define LOADER_MAX (128 * 1024)
+#define LOADER7_OFFSET 0x3ffff
 #define LOADING_BAR_AT 0x06838000
 #define LOADING_BAR_MAGIC 0x5241424c
 
@@ -90,7 +92,11 @@ const char *launch(const launch_t *request)
     u16 *loader9 = read_file(request->menu ? MENU9_PATH : LOADER9_PATH, &size9);
     u16 *loader7 = read_file(request->menu ? MENU7_PATH : LOADER7_PATH, &size7);
     if (!loader9 || !loader7)
-        return "picoLoader9.bin or picoLoader7.bin is missing";
+    {
+        free(loader9);
+        free(loader7);
+        return "picoLoader9.bin or picoLoader7.bin could not be read";
+    }
 
     memset(&params, 0, sizeof(params));
     memset(launcher, 0, sizeof(launcher));
@@ -145,7 +151,8 @@ const char *launch(const launch_t *request)
     if (!request->menu && header->enhanced.magic == PLOAD_ENHANCED_MAGIC)
     {
         header->enhanced.flags = PLOAD_ENHANCED_FLAG_COUNT_PLAY_TIME;
-        header->enhanced.exitComboKeys = KEY_L | KEY_R | KEY_SELECT;
+        if (((u32)header->entryPoint & LOADER7_OFFSET) >= offsetof(pload_header7_t, enhanced.reserved))
+            header->enhanced.exitComboKeys = KEY_L | KEY_R | KEY_SELECT;
     }
 
     sysSetBusOwners(false, false);

@@ -217,6 +217,7 @@ static void play(const game_t *game, bool quietly)
         return;
     set_seated(game, true);
     request_prepare(ROOT);
+    load_pictures();
     seat_in_menus(game);
     if (quietly)
         canvas_rect(video_canvas(false), 0, 0, SCREEN_W, SCREEN_H, OPAQUE);
@@ -273,8 +274,11 @@ static void run_settings(void)
             return;
         if (action == SETTINGS_PICO_LAUNCHER)
             open_pico_launcher();
-        if (action == SETTINGS_CHANGED)
-            settings_write(ROOT, &settings);
+        if (action == SETTINGS_CHANGED && !settings_write(ROOT, &settings))
+        {
+            settings_read(ROOT, &settings);
+            ask("CAN'T WRITE TO SD CARD", "The setting was not saved.", NULL);
+        }
     }
 }
 

@@ -31,7 +31,7 @@ static const struct
     { RESULT, "STATE LOADED", "" },
     { RESULT, "STATE LOADED", "Without its sound." },
     { PROBLEM, "STATE NOT SAVED", "The game was busy.\nWait a moment and try again." },
-    { PROBLEM, "CAN'T WRITE TO SD CARD", "The state was not saved." },
+    { PROBLEM, "CAN'T WRITE TO SD CARD", "Please try again." },
     { PROBLEM, "CAN'T LOAD STATE", "It is damaged, or was made by\nanother version of this menu." },
     { BROKEN, "CAN'T LOAD STATE", "The SD card could not be read.\nTurn the console off and on." },
     { PROBLEM, "CAN'T LOAD STATE", "It was created on another console." },
