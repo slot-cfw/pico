@@ -1,6 +1,6 @@
 <div align="center">
 
-<img align="top" src=".github/resources/hero.webp" width="100%" alt="slot pico. A bespoke, cartridge-centric frontend for the DS Pico Flashcart.">
+<picture><img align="top" src=".github/resources/hero.webp" width="100%" alt="slot pico. A bespoke, cartridge-centric frontend for the DS Pico Flashcart."></picture>
 
 </div>
 
